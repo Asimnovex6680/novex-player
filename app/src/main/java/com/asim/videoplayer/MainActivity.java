@@ -81,7 +81,7 @@ public class MainActivity extends AppCompatActivity {
     private RecyclerView list;
     private EditText search;
     private TextView title, emptyText;
-    private View empty, allowBtn, upBtn, lastBtn, searchBtn, sortBtn, menuBtn, allBtn, listBtn, shareBtn, deleteBtn;
+    private View empty, allowBtn, upBtn, lastBtn, searchBtn, sortBtn, menuBtn, allBtn, listBtn, shareBtn, hideBtn, deleteBtn;
     private ImageButton viewBtn;
     private Panel panel;
 
@@ -172,6 +172,8 @@ public class MainActivity extends AppCompatActivity {
         listBtn = findViewById(R.id.listBtn);
         listBtn.setOnClickListener(v -> addToPlaylist(new ArrayList<>(selected)));
         shareBtn = findViewById(R.id.shareBtn);
+        hideBtn = findViewById(R.id.hideBtn);
+        hideBtn.setOnClickListener(v -> makePrivate(new ArrayList<>(selected)));
         deleteBtn = findViewById(R.id.deleteBtn);
         allBtn.setOnClickListener(v -> {
             List<Video> shown = visible();
@@ -380,7 +382,7 @@ public class MainActivity extends AppCompatActivity {
                 int fresh = 0;
                 for (Video v : g) {
                     bytes += v.size;
-                    if (store.watched(v.uri) < 0) fresh++;
+                    if (store.watched(v.uri) < 0 && store.history()) fresh++; // without a history every video would be new for ever
                 }
                 rows.add(new Row(g.get(0), g.size(), bytes, 0, fresh, false, false, false));
             }
@@ -389,7 +391,7 @@ public class MainActivity extends AppCompatActivity {
             if (sort == Library.BY_NAME) rows.sort((a, b) -> Util.compareNames(a.video.folder, b.video.folder));
             if (sort == Library.BY_SIZE) rows.sort((a, b) -> Long.compare(b.bytes, a.bytes));
         } else {
-            for (Video v : videos) rows.add(new Row(v, 0, v.size, store.watched(v.uri), 0, selected.contains(v.uri), !selected.isEmpty(),
+            for (Video v : videos) rows.add(new Row(v, 0, v.size, Math.max(store.history() ? -1 : 0, store.watched(v.uri)), 0, selected.contains(v.uri), !selected.isEmpty(),
                     store.favourite(v.uri.toString())));
         }
         rows.addAll(0, own);
@@ -399,13 +401,15 @@ public class MainActivity extends AppCompatActivity {
                 : toTop ? () -> list.scrollToPosition(0) : null);
 
         boolean selecting = !selected.isEmpty();
-        title.setText(selecting ? selected.size() + " selected" : openFolder == null ? "Novex Player" : openFolderName);
+        title.setText(selecting ? selected.size() + (getResources().getConfiguration().screenWidthDp < 400 ? "" : " selected") // or the buttons cut it off
+                : openFolder == null ? "Novex Player" : openFolderName);
         upBtn.setVisibility(openFolder == null && !selecting ? View.GONE : View.VISIBLE);
         for (View v : new View[] {searchBtn, viewBtn, sortBtn, menuBtn}) v.setVisibility(selecting ? View.GONE : View.VISIBLE);
         if (openFolder != null && (openFolder == Library.UNFINISHED || Library.isPlaylist(openFolder))) sortBtn.setVisibility(View.GONE); // these have their own order
         allBtn.setVisibility(selecting ? View.VISIBLE : View.GONE);
         listBtn.setVisibility(selecting ? View.VISIBLE : View.GONE);
         shareBtn.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        hideBtn.setVisibility(selecting && Build.VERSION.SDK_INT >= 30 ? View.VISIBLE : View.GONE);
         deleteBtn.setVisibility(selecting && Build.VERSION.SDK_INT >= 30 ? View.VISIBLE : View.GONE);
         viewBtn.setImageResource(folders() ? R.drawable.ic_list : R.drawable.ic_folder);
         back.setEnabled(selecting || openFolder != null || search.getVisibility() == View.VISIBLE);
@@ -518,6 +522,7 @@ public class MainActivity extends AppCompatActivity {
             adapter.hideTimes(!on);
         });
         o.section("More");
+        if (Build.VERSION.SDK_INT >= 30) o.row(R.drawable.op_lock, "Private folder", "Videos behind a PIN", null, () -> startActivity(new Intent(this, PrivateActivity.class)));
         if (Build.VERSION.SDK_INT >= 30 && allowed()) o.row(R.drawable.op_delete, "Recycle bin", null, this::readBin);
         if (partial()) o.row(R.drawable.op_add, "Allow access to more videos", null, this::askPermission);
         o.row(R.drawable.op_settings, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)));
@@ -768,6 +773,8 @@ public class MainActivity extends AppCompatActivity {
                 + "\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
                 + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null).show());
         if (Build.VERSION.SDK_INT >= 30) { // before Android 11 there is no system dialog that allows this safely
+            names.add("Move to private folder");
+            acts.add(() -> makePrivate(new ArrayList<>(Collections.singletonList(v.uri))));
             names.add("Rename");
             acts.add(() -> rename(v));
             names.add("Delete");
@@ -781,6 +788,13 @@ public class MainActivity extends AppCompatActivity {
         Intent i = uris.size() == 1 ? new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.get(0))
                 : new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
         startActivity(Intent.createChooser(i.setType("video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null));
+    }
+
+    @RequiresApi(30)
+    private void makePrivate(ArrayList<Uri> uris) {
+        if (tooMany(uris)) return;
+        selected.clear();
+        startActivity(new Intent(this, PrivateActivity.class).putParcelableArrayListExtra(PrivateActivity.EXTRA_ADD, uris));
     }
 
     private void delete(List<Uri> uris) {

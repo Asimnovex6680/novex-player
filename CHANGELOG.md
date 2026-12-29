@@ -1,5 +1,25 @@
 # Changelog
 
+## 3.4
+
+New
+- Private folder (Android 11 and newer): videos behind a PIN of 4 to 8 digits, and the fingerprint if the user wants it. In the library: 3-dot menu > Private folder,
+  or "Move to private folder" in the menu of a video or for several selected ones. The gallery and other apps do not see these videos.
+  - It locks as soon as the app leaves the screen. Five wrong PINs mean a wait, longer each time, also after a restart of the phone.
+  - A video is copied completely before Android deletes the original, and the other way round when it is moved back (Movies/Novex Player).
+    A move that was cut short is ended or undone the next time. Position, bookmarks, added subtitle and delays go with the video.
+  - Private videos never show in "Play last video", screenshots, recent apps, the media notification, picture-in-picture or background audio.
+  - A fingerprint added to the phone later does not open it: the PIN is needed once more.
+  - When the app is uninstalled, Android offers to keep its data, and with it the private videos.
+
+Fixed
+- Live streams began with their oldest part, up to hours behind. They start with what is live now.
+- Choosing a subtitle file while the video played turned the video into a small window.
+- A video opened from another app left the menu of the video before open, and its choices went to the old video.
+- With the watch history off every video was marked "NEW" for ever.
+- Moving the seek bar to the end with a keyboard or TalkBack started the next video.
+- Switching to the grid while pictures were loading could leave a few blurred ones.
+
 ## 3.3
 
 New

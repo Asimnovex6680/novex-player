@@ -264,6 +264,28 @@ final class Store {
         e.apply();
     }
 
+    /** Everything that belongs to one video goes to another key: it has a new address now. A null key: it is forgotten. */
+    void move(String from, String to) {
+        String at = resume.getString(from, null), sub = subtitles.getString(from, null), marks = bookmarks.getString(from, null);
+        resume.edit().remove(from).apply();
+        subtitles.edit().remove(from).apply();
+        bookmarks.edit().remove(from).apply();
+        if (to == null) {
+            if (sub != null) new File(sub.split("\\|", 3)[0]).delete();
+        } else {
+            if (at != null) resume.edit().putString(to, at).apply();
+            if (sub != null) subtitles.edit().putString(to, sub).apply();
+            if (marks != null) bookmarks.edit().putString(to, marks).apply();
+        }
+        for (String kind : new String[] {"", "sound ", "turn ", "sw "}) {
+            long v = delays.getLong(kind + from, 0);
+            setSubtitleDelay(kind + from, 0);
+            if (to != null) setSubtitleDelay(kind + to, v);
+        }
+        setFavourite(from, false);
+        if (from.equals(prefs.getString("last", null))) prefs.edit().remove("last").apply();
+    }
+
     private static long stamp(Object v) {
         long[] r = parse(v);
         return r == null ? 0 : r[2];

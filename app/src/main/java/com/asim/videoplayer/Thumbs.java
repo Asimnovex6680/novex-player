@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.media.ThumbnailUtils;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
@@ -12,6 +13,7 @@ import android.provider.MediaStore;
 import android.util.LruCache;
 import android.util.Size;
 import android.widget.ImageView;
+import java.io.File;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -47,7 +49,9 @@ final class Thumbs {
         if (hit != null || broken.contains(uri)) return;
         pool.execute(() -> {
             if (!mayWork() || view.getTag() != uri) return; // this row already shows another video
+            boolean size = big;
             Bitmap b = make(uri);
+            if (size != big) return; // the other view was chosen meanwhile, and asks again
             if (b == null) {
                 broken.add(uri);
                 return;
@@ -60,6 +64,9 @@ final class Thumbs {
     @SuppressWarnings("deprecation")
     private Bitmap make(Uri uri) {
         try {
+            if ("file".equals(uri.getScheme())) { // in the private folder, which MediaStore does not know
+                return Build.VERSION.SDK_INT < 29 ? null : ThumbnailUtils.createVideoThumbnail(new File(uri.getPath()), big ? new Size(512, 300) : new Size(320, 188), null);
+            }
             if (Build.VERSION.SDK_INT >= 29) return cr.loadThumbnail(uri, big ? new Size(512, 300) : new Size(320, 188), null);
             return MediaStore.Video.Thumbnails.getThumbnail(cr, ContentUris.parseId(uri), MediaStore.Video.Thumbnails.MINI_KIND, null);
         } catch (Exception | OutOfMemoryError e) {

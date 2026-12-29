@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -119,7 +120,7 @@ public class SettingsActivity extends AppCompatActivity {
         link(R.drawable.op_subtitles, Page.SUBTITLES, "Size, color, position, language");
         o.section(null);
         link(R.drawable.op_library, Page.LIBRARY, "View, sorting, hidden folders");
-        link(R.drawable.op_privacy, Page.PRIVACY, "Watch history, saved links, temporary files");
+        link(R.drawable.op_privacy, Page.PRIVACY, "Private folder, watch history, temporary files");
         o.section(null);
         link(R.drawable.op_info, Page.ABOUT, "Version and licenses");
         o.row(R.drawable.op_reset, "Reset all settings", "History, playlists and favorites are kept", null, () ->
@@ -264,6 +265,10 @@ public class SettingsActivity extends AppCompatActivity {
     }
 
     private void privacy() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            o.section("Private folder");
+            o.row(R.drawable.op_lock, "Private folder", "Videos behind a PIN, not seen by the gallery and other apps", null, () -> startActivity(new Intent(this, PrivateActivity.class)));
+        }
         o.section("Watch history");
         toggle(R.drawable.op_history, "Save watch history", "Off: videos are not remembered and always start from the beginning", "history", true);
         o.row(R.drawable.op_clear, "Clear watch history", "Also what was set for single videos: delays, rotation, decoder", null, () ->

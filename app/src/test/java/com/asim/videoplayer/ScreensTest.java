@@ -607,6 +607,38 @@ public class ScreensTest {
         }
     }
 
+    private long liveStart(String path) throws Exception {
+        StringBuilder list = new StringBuilder("#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXT-X-MEDIA-SEQUENCE:7\n"); // no end: it goes on
+        for (int i = 0; i < 60; i++) list.append("#EXTINF:5,\n").append(i).append(".ts\n");
+        try (java.net.ServerSocket server = serve(list.toString())) {
+            ctl.newIntent(new Intent(Intent.ACTION_VIEW, Uri.parse("http://127.0.0.1:" + server.getLocalPort() + path)));
+            until(() -> player.isCurrentMediaItemLive());
+            return player.getCurrentPosition();
+        }
+    }
+
+    @Test public void liveStreamStartsWithWhatIsLiveNow() throws Exception {
+        assertTrue("the oldest part of five minutes", liveStart("/live.m3u8") > 200_000);
+        assertTrue("also when the link does not say what it is", liveStart("/live") > 200_000);
+    }
+
+    @Test public void choosingASubtitleFileDoesNotShrinkTheVideo() {
+        menu(R.id.subsBtn, "Open subtitle file");
+        Intent i = shadowOf(a).getNextStartedActivity();
+        while (i != null && !Intent.ACTION_OPEN_DOCUMENT.equals(i.getAction())) i = shadowOf(a).getNextStartedActivity();
+        assertNotNull(i);
+        assertTrue((i.getFlags() & Intent.FLAG_ACTIVITY_NO_USER_ACTION) != 0);
+    }
+
+    @Test public void anotherVideoClosesTheMenuOfTheOldOne() {
+        a.findViewById(R.id.moreBtn).performClick();
+        idle(50);
+        android.app.Dialog open = org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        assertTrue(open.isShowing());
+        ctl.newIntent(new Intent(Intent.ACTION_VIEW, Uri.parse(Uri.fromFile(file) + "?2")));
+        assertFalse(open.isShowing());
+    }
+
     @Test public void badSoundDoesNotSilenceTheNextVideo() throws Exception {
         Uri u = Uri.fromFile(file);
         queue(u, Uri.parse(u + "?2"));
@@ -1582,6 +1614,12 @@ public class ScreensTest {
             list(m, () -> l.getChildCount() == 2);
             assertEquals("folders by their own name", "Ammi", line(m, 0, R.id.name));
             assertTrue(line(m, 1, R.id.sub), line(m, 1, R.id.sub).endsWith("1 new"));
+            store.set("history", false); // nothing is ever seen then
+            c.pause().stop().restart().start().resume();
+            list(m, () -> !line(m, 1, R.id.sub).contains("new"));
+            store.set("history", true);
+            c.pause().stop().restart().start().resume();
+            list(m, () -> line(m, 1, R.id.sub).endsWith("1 new"));
             l.getChildAt(1).performClick();
             list(m, () -> l.getChildCount() == 2 && line(m, 0, R.id.name).equals("a.mp4"));
             l.getChildAt(0).performLongClick();

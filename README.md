@@ -21,6 +21,7 @@ Rebuilt from the 1.2 APK, because its source was not available.
 | `Screenshot` | saves the picture of the video |
 | `Saver`, `SaveService` | saves a part of the video, or only its sound, as a new file, also after the app has left the screen |
 | `DelayedSound`, `DelayedText` | sound and subtitles later or earlier than the picture |
+| `PrivateActivity`, `Vault`, `Finger`, `PrivatePlayerActivity` | the private folder: lock and list, files and PIN, fingerprint, its player |
 | `Store` | settings, watched positions, added subtitles, bookmarks, favourites, playlists, hidden folders, intro and credits |
 
 ## Build

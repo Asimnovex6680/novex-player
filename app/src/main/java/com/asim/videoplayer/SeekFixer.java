@@ -50,7 +50,9 @@ final class SeekFixer {
 
     boolean busy() { return transformer != null; }
 
-    File copyFor(String k) { return new File(context.getCacheDir(), "seek_" + Integer.toHexString(k.hashCode()) + ".mp4"); }
+    File copyFor(String k) { return copyFor(context, k); }
+
+    static File copyFor(Context c, String k) { return new File(c.getCacheDir(), "seek_" + Integer.toHexString(k.hashCode()) + ".mp4"); }
 
     private File temp() { return new File(context.getCacheDir(), "seek_tmp.mp4"); }
 

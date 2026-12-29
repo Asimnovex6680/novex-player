@@ -24,6 +24,7 @@ import android.text.InputType;
 import android.util.Rational;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -109,6 +110,9 @@ public class PlayerActivity extends AppCompatActivity {
     static final String[] EARS = {"Stereo (default)", "Mono (same sound in both ears)", "Left channel only", "Right channel only", "Swap left and right"};
     static final String[] ASPECTS = {"Fit", "Crop", "Stretch", "16:9", "4:3"};
     private static int sessions;
+
+    /** Plays the videos of the private folder: nothing of them may be seen outside of the app. See PrivatePlayerActivity. */
+    boolean secret() { return false; }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Store store;
@@ -264,7 +268,13 @@ public class PlayerActivity extends AppCompatActivity {
             finish();
             return;
         }
+        if (!allowed(getIntent().getData())) {
+            finish();
+            return;
+        }
+        if (secret()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); // no screenshots, no picture among the recent apps
         setContentView(R.layout.activity_player);
+        if (secret()) ((SurfaceView) ((PlayerView) findViewById(R.id.playerView)).getVideoSurfaceView()).setSecure(true);
         goImmersive();
         store = new Store(this);
         audio = getSystemService(AudioManager.class);
@@ -292,6 +302,14 @@ public class PlayerActivity extends AppCompatActivity {
             restore(state);
             if (state.getBoolean("many") && exo.getMediaItemCount() == 1) findQueue(getIntent().getData());
         }
+    }
+
+    /** Private videos only behind the PIN: another app could ask us to play one, and Android could bring this screen back by itself. */
+    private boolean allowed(Uri uri) {
+        if (secret()) return Vault.isOpen();
+        if (!Vault.inside(this, uri)) return true;
+        toast("Video not found");
+        return false;
     }
 
     /** "Share" puts the video in another place than "open with". */
@@ -425,7 +443,7 @@ public class PlayerActivity extends AppCompatActivity {
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
                 if (user && scrubbing) scrub(duration() * p / b.getMax());
-                else if (user && !b.isPressed() && seekable()) exo.seekTo(duration() * p / b.getMax()); // keyboard, TalkBack
+                else if (user && !b.isPressed() && seekable()) exo.seekTo(place(Util.clamp(duration() * p / b.getMax(), 0, Math.max(0, duration() - 1000)))); // keyboard, TalkBack
             }
             @Override public void onStartTrackingTouch(SeekBar b) { scrubStart(); }
             @Override public void onStopTrackingTouch(SeekBar b) { scrubEnd(false); }
@@ -435,7 +453,13 @@ public class PlayerActivity extends AppCompatActivity {
         gestures = new Gestures(layer, new Touches());
         layer.setOnTouchListener(gestures);
 
-        subtitlePicker = registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
+        subtitlePicker = registerForActivityResult(new ActivityResultContracts.OpenDocument() {
+            // Not "the user is leaving": that would shrink the video to a small window.
+            @NonNull @Override public Intent createIntent(@NonNull Context c, @NonNull String[] types) {
+                return super.createIntent(c, types).addFlags(Intent.FLAG_ACTIVITY_NO_USER_ACTION);
+            }
+        }, uri -> {
+            Vault.away(false);
             if (uri != null) addSubtitle(uri);
         });
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -499,8 +523,8 @@ public class PlayerActivity extends AppCompatActivity {
                 exo.setHandleAudioBecomingNoisy(store.is("noisy", true));
                 break;
             case "background":
-                if (store.is("background", false)) PlaybackService.attach(this, session);
-                else PlaybackService.detach(session);
+                if (background()) PlaybackService.attach(this, session);
+                else if (session != null) PlaybackService.detach(session);
                 updatePipParams();
                 break;
             case "autoPip":
@@ -636,6 +660,7 @@ public class PlayerActivity extends AppCompatActivity {
         // The languages chosen last time also count for the next videos.
         applyLanguages();
         exo.setRepeatMode(store.prefs.getInt("repeat", Player.REPEAT_MODE_OFF));
+        if (secret()) return; // other apps and Bluetooth would read the name of the video from a session
         PendingIntent back = PendingIntent.getActivity(this, 0, new Intent(this, PlayerActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         session = new MediaSession.Builder(this, exo).setId("player" + sessions++).setSessionActivity(back).build();
@@ -658,7 +683,9 @@ public class PlayerActivity extends AppCompatActivity {
         newSubtitle = null;
         stopScrub();
         settingsOf(items.get(index).mediaId); // before the player starts reading
-        exo.setMediaItems(items, index, place(startOf(items.get(index).mediaId), true));
+        long from = startOf(items.get(index).mediaId);
+        sentTo = C.TIME_UNSET;
+        exo.setMediaItems(items, index, from > 0 ? place(from, true) : C.TIME_UNSET); // not 0: in a live stream that is its oldest part
         exo.prepare();
         exo.play();
         opened();
@@ -697,7 +724,7 @@ public class PlayerActivity extends AppCompatActivity {
         MediaItem m = exo.getCurrentMediaItem();
         if (m == null) return;
         title.setText(m.mediaMetadata.title);
-        if (store.history()) store.prefs.edit().putString("last", m.mediaId).apply();
+        if (store.history() && !secret()) store.prefs.edit().putString("last", m.mediaId).apply();
         triedSoftware = triedSound = false;
         streamTry = netTry = 0;
         settingsOf(m.mediaId);
@@ -1079,7 +1106,7 @@ public class PlayerActivity extends AppCompatActivity {
         long pos = ended ? 0 : position();
         if (ended) exo.pause(); // it had finished: wait at the start instead of playing past the end
         exo.replaceMediaItem(i, m);
-        exo.seekTo(i, pos);
+        exo.seekTo(i, pos > 0 ? pos : C.TIME_UNSET); // see open()
         exo.prepare();
     }
 
@@ -1378,7 +1405,9 @@ public class PlayerActivity extends AppCompatActivity {
     /** One dialog at a time, and none left over the small window. */
     private AlertDialog show(AlertDialog.Builder b) {
         closeDialog();
-        AlertDialog d = b.show();
+        AlertDialog d = b.create();
+        if (secret()) d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        d.show();
         dialog = d;
         return d;
     }
@@ -1387,6 +1416,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void show(Panel p) {
         closeDialog();
+        if (secret()) p.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         dialog = p;
         p.show();
     }
@@ -1474,8 +1504,10 @@ public class PlayerActivity extends AppCompatActivity {
         o.section("Subtitle file");
         o.row(R.drawable.op_file, "Open subtitle file", "srt, vtt, ass, ssa, ttml", null, () -> {
             try {
+                Vault.away(true);
                 subtitlePicker.launch(new String[] {"*/*"});
             } catch (ActivityNotFoundException e) {
+                Vault.away(false);
                 toast("No file picker app on this phone");
             }
         });
@@ -1656,7 +1688,7 @@ public class PlayerActivity extends AppCompatActivity {
         o.section("Quick settings");
         o.toggle(R.drawable.op_timer, "Duration", "Times and seek bar", !store.hideTimes(), on -> toggleTimes());
         if (many) o.toggle(R.drawable.op_next, "Autoplay next video", null, autoNext(), on -> store.set("autoNext", on));
-        o.toggle(R.drawable.op_headphones, "Background audio", null, store.is("background", false), on -> store.set("background", on));
+        if (!secret()) o.toggle(R.drawable.op_headphones, "Background audio", null, store.is("background", false), on -> store.set("background", on));
 
         o.section("This video");
         if (many) o.row(R.drawable.op_playlist, "Playlist", exo.getCurrentMediaItemIndex() + 1 + " / " + exo.getMediaItemCount(), this::playlistDialog);
@@ -1679,7 +1711,7 @@ public class PlayerActivity extends AppCompatActivity {
         o.row(R.drawable.op_touch, "Double-tap seek", skipMs() / 1000 + "s", this::skipDialog);
         o.row(R.drawable.op_equalizer, "Equalizer", store.is("eq", false) ? "On" : "Off", this::equalizerDialog);
 
-        boolean q = Build.VERSION.SDK_INT >= 29;
+        boolean q = Build.VERSION.SDK_INT >= 29 && !secret(); // these end in the gallery
         if (picture || brightness >= 0) o.section("Picture");
         if (picture) {
             if (q) o.row(R.drawable.op_camera, "Take screenshot", null, () -> Screenshot.take(this, this.picture, exo.getVideoSize(), String.valueOf(title.getText()), this::osd));
@@ -1791,7 +1823,7 @@ public class PlayerActivity extends AppCompatActivity {
         now.run();
         AlertDialog d = topDialog("Frame by frame", value, new String[] {"« Previous", "Next »"}, new Runnable[] {() -> step(false), () -> step(true)}, "Screenshot");
         View shot = d.getButton(AlertDialog.BUTTON_NEUTRAL);
-        if (Build.VERSION.SDK_INT < 29) shot.setVisibility(View.GONE);
+        if (Build.VERSION.SDK_INT < 29 || secret()) shot.setVisibility(View.GONE);
         else shot.setOnClickListener(v -> Screenshot.take(this, picture, exo.getVideoSize(), String.valueOf(title.getText()), this::toast)); // stays open
         frameShown = now;
         d.setOnDismissListener(x -> { if (frameShown == now) frameShown = null; });
@@ -2099,7 +2131,10 @@ public class PlayerActivity extends AppCompatActivity {
 
     // ---------------------------------------------------------------- small window
 
-    private boolean pipSupported() { return getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE); }
+    /** The sound goes on when the player is not seen. */
+    private boolean background() { return !secret() && store.is("background", false); }
+
+    private boolean pipSupported() { return !secret() && getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE); }
 
     private PictureInPictureParams pipParams() {
         PictureInPictureParams.Builder b = new PictureInPictureParams.Builder();
@@ -2108,7 +2143,7 @@ public class PlayerActivity extends AppCompatActivity {
             b.setAspectRatio(new Rational((int) (r * 1000), 1000));
         }
         // Home button: small window, unless the user chose sound in the background.
-        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(wantsToPlay() && store.pipOnHome() && !store.prefs.getBoolean("background", false));
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(wantsToPlay() && store.pipOnHome() && !background());
         return b.build();
     }
 
@@ -2127,8 +2162,13 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override protected void onUserLeaveHint() {
         super.onUserLeaveHint();
+        if (secret() && Vault.leaving()) {
+            if (exo != null) exo.pause();
+            finish();
+            return;
+        }
         if (Build.VERSION.SDK_INT < 31 && pipSupported() && wantsToPlay() && !isFinishing()
-                && store.pipOnHome() && !store.prefs.getBoolean("background", false)) enterPip();
+                && store.pipOnHome() && !background()) enterPip();
     }
 
     @Override public void onPictureInPictureModeChanged(boolean pip, @NonNull Configuration c) {
@@ -2157,10 +2197,12 @@ public class PlayerActivity extends AppCompatActivity {
         super.onNewIntent(intent);
         unpack(intent);
         if (intent.getData() == null || exo == null) return; // the media notification only brings us back
+        if (!allowed(intent.getData())) return;
         setIntent(intent);
         savePosition();
         fixer.cancel();
         hidePrep.run();
+        closeDialog(); // a menu of the video before
         open(intent);
     }
 
@@ -2168,8 +2210,12 @@ public class PlayerActivity extends AppCompatActivity {
         super.onStart();
         started = true;
         if (exo == null) return;
+        if (secret() && !Vault.isOpen()) { // the app was left meanwhile: the PIN is needed again
+            finish();
+            return;
+        }
         exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build());
-        if (store.prefs.getBoolean("background", false)) PlaybackService.attach(this, session);
+        if (background()) PlaybackService.attach(this, session);
         if (resumeOnStart) exo.play();
         resumeOnStart = false;
     }
@@ -2187,7 +2233,7 @@ public class PlayerActivity extends AppCompatActivity {
         stopScrub();
         savePosition();
         if (brightness >= 0 && store.is("keepBrightness", true)) store.prefs.edit().putFloat("brightness", brightness).apply();
-        if (store.prefs.getBoolean("background", false) && wantsToPlay() && !isFinishing()) {
+        if (background() && wantsToPlay() && !isFinishing()) {
             // Sound only: do not spend battery on pictures nobody sees.
             exo.setTrackSelectionParameters(exo.getTrackSelectionParameters().buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build());
         } else {
@@ -2205,8 +2251,10 @@ public class PlayerActivity extends AppCompatActivity {
         store.prefs.unregisterOnSharedPreferenceChangeListener(settings);
         fixer.cancel();
         fx.release();
-        PlaybackService.detach(session);
-        session.release();
+        if (session != null) {
+            PlaybackService.detach(session);
+            session.release();
+        }
         playerView.setPlayer(null);
         exo.release();
         exo = null;

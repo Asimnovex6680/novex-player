@@ -21,7 +21,10 @@ final class Library {
     /** Folders that are not on the phone: the app fills them itself. Android's own numbers are only 32 bits long. */
     static final long FAVOURITES = Long.MIN_VALUE, UNFINISHED = Long.MIN_VALUE + 1;
 
-    /** The user's playlists come after these two. Their numbers are made from the name, so they stay the same. */
+    /** The private folder, see Vault. Never one of the lines of the library. */
+    static final long PRIVATE = Long.MIN_VALUE + 2;
+
+    /** The user's playlists come after these. Their numbers are made from the name, so they stay the same. */
     private static final long PLAYLISTS = Long.MIN_VALUE + 1000;
 
     static long playlist(String name) { return PLAYLISTS + (name.hashCode() & 0xffffffffL); }
