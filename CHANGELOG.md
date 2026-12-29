@@ -1,0 +1,202 @@
+# Changelog
+
+## 3.3
+
+New
+- Settings > About > Source code: opens the public source of the app. Novex Player is free software now, under the GPL-3.0.
+
+## 3.2
+
+Changed
+- Made ready for Google Play: application id `com.asim.novexplayer` (final), target Android 16 (API 36), an app bundle (`bundleRelease`).
+  It installs beside 3.1 and older, whose ids are different; history and playlists stay in the old app.
+
+## 3.1
+
+Changed
+- The app is called "Novex Player" now ("Smooth Player" before).
+- New clips, audio files and screenshots go to folders named "Novex Player" in Movies, Music and Pictures. Files saved before stay where they are.
+
+## 3.0
+
+New
+- Settings page with a page for each kind: Playback, Controls and gestures, Display, Audio, Subtitles, Library, Privacy and storage, About.
+  An open player takes every change over at once. "Reset all settings" keeps history, playlists, favorites and hidden folders.
+- New settings: resume on / off, default speed, default decoder, picture-in-picture on Home, each gesture on / off, length of a seek swipe,
+  speed while holding, how long the buttons stay, screen orientation, default aspect ratio, remember brightness, remaining time, clock,
+  volume limit, pause when headphones disconnect, preferred languages, "Continue watching" on / off, no watch history, clear links and temporary files.
+- Subtitles: green, cyan, yellow on black, bold, and a preview in the settings.
+- The menus of the player and the library slide in, with icons, sections and switches. Switches leave the menu open.
+
+Changed
+- Everything the app shows is in English.
+- "SW" chosen for one video still counts for that video only; with software as the default, "HW" can be chosen for one video too.
+
+## 2.9
+
+New
+- "Duration: ON/OFF" in the menu of the library and of the player. OFF: no lengths in the list; no times and no seek bar on the player.
+  Swiping and double tapping still move the video.
+- "Video ki maloomat" also says which decoder is at work, how many pictures were shown and left out, and how fast the screen is.
+
+Fixed
+- Stutter from the second video of a folder on: after one slow moment the video could not catch up with its sound any more (a fault of Media3 1.8).
+- One touch on "HW" by mistake put every video on the slow SW decoder for good. SW now counts only for the video it was chosen for, and everything starts with HW again.
+- Turned or recoloured videos were not even: every picture was shown up to 50 ms too early. Now each comes at its time.
+- mkv, webm and ts files: the decoder is told to be quick enough for 60 pictures a second. Only mp4 files did that by themselves.
+- Android 10 and 11: the decoder gets its data from a thread of its own, as on newer phones.
+- 4K videos filled more than half of the app's memory. The player now reads up to 64 MB ahead, not 144.
+- Thumbnails of the library are no longer made while a video plays.
+
+## 2.8
+
+New
+- Colours of the picture: light, contrast, colour. They count for every video.
+- Turn a video by quarters and mirror it, kept for each video. Screenshots come out the same way.
+- Skip the intro and the credits of a series, set once for a folder. Whoever jumps into the credits still sees them.
+- Skip silence.
+- Night sound: quiet voices louder, bangs softer.
+- Mono, only the left or right side on both ears, or both sides swapped.
+- Subtitles higher or lower.
+- "Agli video khud chale" can be switched off: the player then waits at the end of each video.
+- Recycle bin (Android 11 and newer): deleted videos can come back for 30 days.
+- Own playlists with an own order. Videos can be added one by one or several at once.
+
+## 2.7
+
+New
+- Sound delay (audio menu): 0.05 s and 0.5 s steps, up to 5 s later or earlier, kept for each video. For Bluetooth headphones and films whose sound does not fit the lips.
+- Save the part between A and B as a new video, in Movies/Smooth Player (Android 10 and newer). Nothing is encoded anew, so it is quick and as sharp
+  as the video, but it begins on the key frame before A, which can be a few seconds earlier.
+  Sound the phone itself cannot decode (often AC3, DTS) can be played but not saved.
+- Save only the sound of a video (m4a), in Music/Smooth Player. The sound track that is playing is the one that is saved, also in a clip.
+- Saving goes on when the app leaves the screen, and can be stopped from the menu.
+- Bookmarks: mark places in a video and jump to them.
+- Go to a typed time.
+- Frame by frame, back and forth, with a screenshot button.
+- Favourites: a folder of their own at the top of the library.
+- "Dekhna jari rakhein": all half-watched videos in one place, the last one first.
+- Library as a grid of big pictures.
+- Folders can be hidden from the app and shown again (they stay in the gallery).
+
+Changed
+- Screenshots are called "Name 123.jpg", no longer "Name.mp4 123.jpg".
+
+## 2.6
+
+Fixed
+- A stream in several parts (DASH) did not play at all with an added subtitle file. Now it plays without the file and says so.
+- A subtitle file that arrived late (Drive), when another video was already playing, was lost and deleted.
+- Restoring a backup on a new phone could put the remembered places on wrong videos. Only the settings are backed up now.
+- Crash on phones without an app to choose files.
+
+## 2.5
+
+Fixed
+- A subtitle file added to a stream was not there the next time.
+- A link that does not say it is HLS or DASH made the player delete the added subtitle file.
+- When Android closed the app in the background, the playlist (next / previous) was gone after coming back.
+- Pausing while the internet was gone still said "trying again". Now it says to press play.
+- A subtitle without a language was called "Unknown (und)". Now "Subtitle 1", "Subtitle 2" ...
+
+## 2.4
+
+New
+- Playlist in the player's menu: see the folder's videos and jump to one.
+- Library: hold a video to choose several, then share or delete them together.
+- Screenshot of the video (Android 10 and newer), saved in Pictures/Smooth Player.
+- Double tap skip can be 5, 10, 15, 30 or 60 seconds.
+- Equalizer: the phone's own presets (Rock, Pop ...).
+- An added subtitle file is remembered for its video, and can be removed again. Subtitle colours.
+- The audio and subtitle language chosen once also counts for the next videos.
+- When the internet goes away the stream is tried again by itself for about two minutes.
+- The last 10 stream links are kept. Videos can be opened with "Share" from other apps.
+- Folders show how many new videos they have. Brightness can go back to the phone's own.
+
+Fixed
+- Library crashed when sorting by name with many names that have Urdu or Arabic digits in them.
+- When Android restarted the player screen (new font size, language, memory) it opened the first video again, not
+  the current one, and played although it was paused; speed, screen size and sleep timer were lost.
+- "Repeat this video" reset the zoom, the A mark and the sound choice on every round, and stopped the seek repair.
+- Double tap near the end of a video jumped to the next one.
+- Scraps of sound came out while dragging through a video.
+- A video that had ended or failed still opened the small window on the Home button.
+- Closing the small window with its X let the sound go on when background sound was on.
+- After the lock or the small window, a video of the other shape stayed in the wrong orientation.
+- The seek bar did nothing with a keyboard or TalkBack.
+- Folders were sorted by their first video, not by their own name or size.
+- The list went back to the top when leaving a folder; it was not read again after more videos were allowed in the settings.
+- A length or resolution Android found out later was not shown in the list.
+- One refused equalizer band switched the whole equalizer off.
+- HLS links with other spellings of their type could not be opened from other apps.
+
+## 2.3
+
+Tested for the first time: equalizer, volume boost, sleep timer, A-B repeat, pinch zoom, network streams, rename, delete.
+
+Fixed
+- Links that go from http to https did not play.
+- HLS and DASH links without .m3u8 / .mpd in the name did not play.
+- Wi-Fi could fall asleep under a stream while the screen was off.
+- A live stream that was paused too long stopped with an error; it now goes on live.
+- The message of a video that cannot play vanished after a few seconds and left a black screen.
+- Sleep timer: when it ran out while the app was away, the video started again on coming back.
+- A-B repeat with B on the very end went to the next video.
+- Opening a video waited several times for the system (small window settings), which could freeze a slow phone.
+- "Https://" with a capital letter was refused.
+
+## 2.2
+
+New
+- Subtitle delay (CC menu): 0.1 s and 1 s steps, up to 60 s later or earlier, changes while the video plays, kept for each video.
+- Subtitle files that are not UTF-8 (old Windows Arabic / Urdu / Western files) are converted.
+- Names are sorted the way people count: "Ep 2" before "Ep 10". The queue follows the same order.
+- A message when the phone cannot show the picture or play the sound of a file.
+
+Fixed
+- An added subtitle file was not loaded: Media3 keeps the old source when only the subtitles of an item change.
+- When only the decoder of the sound failed, the picture was switched to the software decoder.
+- A broken or vanished subtitle file no longer stops the video.
+- Opening a video from another app while one was playing could make a second player.
+- Dragging to the end of a video jumped to the next one.
+- The lock opened the controls when a video ended.
+- The screen stayed on for ever on a paused video.
+- "Sound off" and the automatic SW decoder of one video also stuck to the next ones.
+- Hold for 2x made a video that already played faster than 2x slower.
+- Pinching with a changed finger made the volume or brightness jump.
+- Dialogs stayed open over the small window.
+- The seek repair could fill up the phone: it now needs free space, and a copy that was replaced can be made again.
+- The seek bar moved in visible steps in long films, and kept a wrong place on a file that cannot seek.
+- Volume boost and equalizer could miss the first audio session.
+- Library: the watched bar was one step old after closing a video, the open folder was lost when Android restarted the
+  app, thumbnails of broken files were tried again on every scroll, the list was reloaded in the background,
+  the permission could throw the user into the settings page without a tap.
+
+## Version 2.1
+
+- AC3, E-AC3, DTS and TrueHD sound on every phone: FFmpeg decodes what the phone itself cannot.
+
+## Version 2.0
+
+New
+- Library of all videos: folders or one list, thumbnails, search, 5 sort orders, watched bar, "NAYI" mark, last video button.
+- Share, info, rename and delete (the last two on Android 11 and newer).
+- Continues every video where it was left. Next / previous through the folder, shuffle, repeat.
+- Gestures: brightness (left), volume (right, boost up to 200%), swipe to seek, double tap to skip 10 s (adds up) or
+  pause in the middle, hold for 2x speed, pinch to zoom and move.
+- Seek bar, speed 0.25x to 4x, screen lock, 5 screen sizes, HW / SW decoder.
+- Audio track and subtitle choice, subtitle files (srt, vtt, ass, ssa, ttml), subtitle size.
+- Small window (picture in picture), sound in the background with notification, equalizer, sleep timer, A-B repeat.
+- Network streams: http(s) files, HLS, DASH.
+
+Fixed
+- Controls disappeared before their time after a second touch.
+- Controls flashed up on every skip and every short buffering.
+- Did not go on playing after coming back to the app.
+- Kept playing over calls and other players, and out loud when the headphones came out.
+- After an error the play button did nothing; errors now say what is wrong, and SW decoding is tried by itself.
+- When Android took the decoder away, playback died; it now goes on from the same place.
+
+Faster
+- APK 5.5 MB -> 1.7 MB (R8). The clock timer runs only while playing, and slower in the background.
+- Dragging shows key frames, one seek at a time. No video decoding while only the sound is needed.
