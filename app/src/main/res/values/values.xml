@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="bg">#ff111111</color>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Light. The same names for dark are in values-night. The player is always dark. -->
+    <bool name="light">true</bool>
+    <color name="bg">#fff4f5f8</color>
+    <color name="nav">#ff000000</color> <!-- Android 8.0 has only white buttons there; newer ones: values-v27 -->
+    <color name="text">#ff1a1b1f</color>
+    <color name="dim">#ff5c5f69</color>
+    <color name="icon">#ff3a3d45</color>
+    <color name="accent_text">#ff1260cc</color>
+    <color name="card">#ffffffff</color>
+    <color name="key">#ffffffff</color>
+    <color name="panel">#ffffffff</color>
+    <color name="field">#ffe4e6ec</color>
     <color name="accent">#ff2e86ff</color>
-    <color name="accent_text">#ff7ab2ff</color>
-    <color name="card">#ff1c1c1f</color>
-    <color name="panel">#ff202024</color>
-    <color name="dim">#ffa0a0a8</color>
     <color name="icon_bg">#ff2e86ff</color>
-    <style name="AppTheme" parent="Theme.AppCompat.NoActionBar">
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/nav</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light</item>
         <item name="colorAccent">@color/accent</item>
         <item name="alertDialogTheme">@style/AlertTheme</item>
     </style>
@@ -19,7 +28,7 @@
         <item name="android:windowFullscreen">true</item>
         <item name="android:statusBarColor">@android:color/black</item>
         <item name="android:navigationBarColor">@android:color/black</item>
-        <item name="android:windowLayoutInDisplayCutoutMode" xmlns:tools="http://schemas.android.com/tools" tools:targetApi="28">shortEdges</item>
+        <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
         <item name="colorAccent">@color/accent</item>
         <item name="alertDialogTheme">@style/AlertTheme</item>
     </style>
@@ -27,10 +36,12 @@
         <item name="android:windowBackground">@drawable/dialog_bg</item>
         <item name="colorAccent">@color/accent</item>
     </style>
-    <style name="PanelTheme" parent="Theme.AppCompat.Dialog">
+    <style name="PanelTheme" parent="Theme.AppCompat.DayNight.Dialog">
         <item name="windowNoTitle">true</item>
         <item name="android:windowBackground">@android:color/transparent</item>
         <item name="android:windowIsFloating">false</item>
+        <item name="android:windowLightStatusBar">@bool/light</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">@bool/light</item>
         <item name="android:backgroundDimAmount">0.35</item>
         <item name="android:backgroundDimEnabled">true</item>
         <item name="android:windowCloseOnTouchOutside">true</item>

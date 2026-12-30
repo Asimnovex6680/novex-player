@@ -112,6 +112,11 @@ public class SettingsActivity extends AppCompatActivity {
 
     private void main() {
         o.section(null);
+        o.row(R.drawable.op_theme, "Theme", "The player is always dark", App.THEMES[store.theme()], () -> pick("Theme", App.THEMES, store.theme(), i -> {
+            store.set("theme", i);
+            App.applyTheme(this);
+        }));
+        o.section(null);
         link(R.drawable.op_play, Page.PLAYBACK, "Resume, speed, decoder, background play");
         link(R.drawable.op_touch, Page.TOUCH, "Swipes, double tap, hold, seek length");
         link(R.drawable.op_aspect, Page.SCREEN, "Orientation, aspect ratio, times on screen");
@@ -126,6 +131,7 @@ public class SettingsActivity extends AppCompatActivity {
         o.row(R.drawable.op_reset, "Reset all settings", "History, playlists and favorites are kept", null, () ->
                 sure("Reset all settings?", "Every setting goes back to its default, the equalizer too. Your history, playlists, favorites and hidden folders are kept.", "Reset", () -> {
                     store.resetSettings();
+                    App.applyTheme(this);
                     toast("Settings have been reset");
                 }));
     }

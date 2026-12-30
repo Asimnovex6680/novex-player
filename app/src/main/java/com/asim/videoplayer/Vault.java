@@ -119,7 +119,7 @@ final class Vault {
 
         @Override public void onActivityStopped(@NonNull Activity a) {
             started.remove(a);
-            if (!started.isEmpty()) return;
+            if (!started.isEmpty() || a.isChangingConfigurations()) return; // made again in other colours: nobody has left
             if (away) awaySince = SystemClock.elapsedRealtime();
             else open = false;
         }

@@ -59,6 +59,7 @@ public class PrivateActivity extends AppCompatActivity {
     private List<Uri> add = Collections.emptyList(); // waits for the lock
     private List<Uri> originals = Collections.emptyList(); // copied in: Android still has to delete these
     private boolean started, listed, busy, mayAskFinger;
+    private int night; // the colours this screen was made with
     private volatile boolean stop; // the user does not want to wait for the copies any more
     private AlertDialog dialog;
     private Panel panel;
@@ -80,6 +81,7 @@ public class PrivateActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        night = night();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); // no screenshots, no picture among the recent apps
         setContentView(R.layout.activity_private);
         vault = new Vault(this);
@@ -144,6 +146,7 @@ public class PrivateActivity extends AppCompatActivity {
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        recolour();
         adapter.hideTimes(store.hideTimes());
         mayAskFinger = true;
         if (Vault.isOpen()) opened();
@@ -188,6 +191,14 @@ public class PrivateActivity extends AppCompatActivity {
         super.onConfigurationChanged(c);
         fitColumns();
         if (panel != null && panel.isShowing()) panel.place();
+        recolour();
+    }
+
+    private int night() { return getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK; }
+
+    /** The phone went dark or light. A new screen has the right colours, but it would stop the copies and forget what is to be moved: that comes first. */
+    private void recolour() {
+        if (night() != night && !busy && add.isEmpty() && originals.isEmpty() && (dialog == null || !dialog.isShowing())) recreate();
     }
 
     private void fitColumns() { columns.setSpanCount(adapter.grid ? Math.max(2, getResources().getConfiguration().screenWidthDp / 180) : 1); }
@@ -221,7 +232,7 @@ public class PrivateActivity extends AppCompatActivity {
             b.setText(key);
             b.setAllCaps(false);
             b.setGravity(Gravity.CENTER);
-            b.setTextColor(getColor(key.equals("OK") ? R.color.accent_text : android.R.color.white));
+            b.setTextColor(getColor(key.equals("OK") ? R.color.accent_text : R.color.text));
             b.setTextSize(key.equals("OK") ? 17 : 22);
             b.setBackgroundResource(R.drawable.key_bg);
             if (key.equals("⌫")) b.setContentDescription("Delete last digit");
@@ -515,6 +526,7 @@ public class PrivateActivity extends AppCompatActivity {
         Vault.away(false);
         originals = Collections.emptyList();
         load(true);
+        recolour();
     }
 
     private void giveBack(List<Video> which) {
@@ -587,6 +599,7 @@ public class PrivateActivity extends AppCompatActivity {
                 close();
                 if (room <= 0) toast("Not enough storage: " + Util.size(-room) + " more are needed");
                 end.end(done, bad);
+                recolour();
             });
         });
     }

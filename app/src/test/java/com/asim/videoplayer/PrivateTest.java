@@ -408,6 +408,33 @@ public class PrivateTest {
         }
     }
 
+    private void phoneGoes(int night) {
+        android.content.res.Configuration c = new android.content.res.Configuration(a.getResources().getConfiguration());
+        c.uiMode = c.uiMode & ~android.content.res.Configuration.UI_MODE_NIGHT_MASK | night;
+        ctl.configurationChange(c);
+        shadowOf(getMainLooper()).idle();
+    }
+
+    @Test public void newColoursNeitherLockNorStopACopy() throws Exception {
+        open(1);
+        newPin();
+        PrivateActivity before = a;
+        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        phoneGoes(android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        assertFalse("copying", before.isDestroyed() || before.isChangingConfigurations());
+        answer(true, 1);
+        until(() -> before.isDestroyed());
+        a = ctl.get();
+        assertTrue(a != before);
+        assertTrue("nobody has left", Vault.isOpen());
+        until(() -> rows() == 1);
+        assertFalse(shown(R.id.lock));
+        assertEquals(android.graphics.Color.WHITE, ((TextView) a.findViewById(R.id.title)).getCurrentTextColor());
+        ctl.pause().stop();
+        assertFalse("but leaving still locks", Vault.isOpen());
+        ctl.restart().start().resume();
+    }
+
     @Test public void homeButtonLocksBeforeTheAppIsStopped() throws Exception {
         moveIn(1);
         Library.queue = vault.list();
@@ -424,6 +451,7 @@ public class PrivateTest {
             assertTrue(p.isFinishing());
             assertFalse(((PlayerView) p.findViewById(R.id.playerView)).getPlayer().getPlayWhenReady());
         }
+        org.robolectric.RuntimeEnvironment.setQualifiers("notnight"); // here all screens share the colours, and the player is dark
         ctl.restart().start().resume();
         assertTrue(shown(R.id.lock));
         type("1357");

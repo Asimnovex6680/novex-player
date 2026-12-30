@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="light">false</bool>
+    <color name="bg">#ff111111</color>
+    <color name="nav">#ff111111</color>
+    <color name="text">#ffffffff</color>
+    <color name="dim">#ffa0a0a8</color>
+    <color name="icon">#ffffffff</color>
+    <color name="accent_text">#ff7ab2ff</color>
+    <color name="card">#ff1c1c1f</color>
+    <color name="key">#ff1c1c1f</color>
+    <color name="panel">#ff202024</color>
+    <color name="field">#ff262626</color>
+</resources>

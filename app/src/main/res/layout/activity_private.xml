@@ -3,7 +3,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical">
         <LinearLayout android:layout_width="match_parent" android:layout_height="56dp" android:gravity="center_vertical" android:paddingStart="8dp" android:paddingEnd="4dp">
             <ImageButton android:id="@+id/upBtn" style="@style/IconBtn" android:contentDescription="Back" android:src="@drawable/ic_back" />
-            <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:ellipsize="end" android:singleLine="true" android:text="Private folder" android:textColor="#fff" android:textSize="20sp" android:textStyle="bold" />
+            <TextView android:id="@+id/title" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:layout_weight="1" android:ellipsize="end" android:singleLine="true" android:text="Private folder" android:textColor="@color/text" android:textSize="20sp" android:textStyle="bold" />
             <ImageButton android:id="@+id/allBtn" style="@style/IconBtn" android:contentDescription="Select all" android:src="@drawable/ic_all" android:visibility="gone" />
             <ImageButton android:id="@+id/outBtn" style="@style/IconBtn" android:contentDescription="Move back to library" android:src="@drawable/ic_unlock" android:visibility="gone" />
             <ImageButton android:id="@+id/deleteBtn" style="@style/IconBtn" android:contentDescription="Delete" android:src="@drawable/ic_delete" android:visibility="gone" />
@@ -13,12 +13,12 @@
     </LinearLayout>
     <LinearLayout android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center" android:orientation="vertical" android:padding="32dp" android:visibility="gone">
         <ImageView android:layout_width="56dp" android:layout_height="56dp" android:alpha="0.5" android:importantForAccessibility="no" android:src="@drawable/ic_lock" />
-        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center" android:text="No private videos yet.\nIn the library, open the menu of a video and choose \u0022Move to private folder\u0022." android:textColor="#aaa" android:textSize="15sp" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="16dp" android:gravity="center" android:text="No private videos yet.\nIn the library, open the menu of a video and choose \u0022Move to private folder\u0022." android:textColor="@color/dim" android:textSize="15sp" />
     </LinearLayout>
     <ScrollView android:id="@+id/lock" android:layout_width="match_parent" android:layout_height="match_parent" android:layout_marginTop="56dp" android:background="@color/bg" android:clickable="true" android:fillViewport="true" android:focusable="false">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:orientation="vertical" android:padding="16dp">
             <ImageView android:layout_width="36dp" android:layout_height="36dp" android:importantForAccessibility="no" android:src="@drawable/ic_lock" />
-            <TextView android:id="@+id/lockTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:gravity="center" android:textColor="#fff" android:textSize="19sp" android:textStyle="bold" />
+            <TextView android:id="@+id/lockTitle" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:gravity="center" android:textColor="@color/text" android:textSize="19sp" android:textStyle="bold" />
             <TextView android:id="@+id/lockText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:accessibilityLiveRegion="polite" android:gravity="center" android:maxWidth="340dp" android:minLines="2" android:textColor="@color/dim" android:textSize="14sp" />
             <TextView android:id="@+id/dots" android:layout_width="wrap_content" android:layout_height="40dp" android:layout_marginTop="4dp" android:gravity="center" android:letterSpacing="0.3" android:textColor="@color/accent_text" android:textSize="26sp" />
             <LinearLayout android:id="@+id/pad" android:layout_width="264dp" android:layout_height="wrap_content" android:orientation="vertical" />

@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.5
+
+New
+- Light and dark theme. Settings > Theme: System default (changes by itself with the phone), Light, Dark.
+  - Library, settings, private folder, menus and questions follow it. The player and its menus are always dark.
+  - New installs and updates start with "System default", so on a phone in light mode the app is light now.
+  - When the phone changes its colors, the private folder stays open and a running copy goes on.
+
 ## 3.4
 
 New

@@ -46,6 +46,7 @@ import androidx.annotation.OptIn;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -113,6 +114,12 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** Plays the videos of the private folder: nothing of them may be seen outside of the app. See PrivatePlayerActivity. */
     boolean secret() { return false; }
+
+    /** Always dark, whatever the theme of the app is: nothing bright around a video, also not its menus. */
+    @Override protected void attachBaseContext(Context c) {
+        getDelegate().setLocalNightMode(AppCompatDelegate.MODE_NIGHT_YES);
+        super.attachBaseContext(c);
+    }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Store store;
@@ -1662,7 +1669,7 @@ public class PlayerActivity extends AppCompatActivity {
         row.setGravity(Gravity.CENTER);
         row.setPadding((int) (8 * dp), (int) (8 * dp), (int) (8 * dp), 0);
         value.setGravity(Gravity.CENTER);
-        value.setTextColor(0xffffffff);
+        value.setTextColor(getColor(R.color.text));
         for (int i = 0; i < labels.length; i++) {
             Runnable act = acts[i];
             if (i == labels.length / 2) row.addView(value, new LinearLayout.LayoutParams((int) (110 * dp), LinearLayout.LayoutParams.WRAP_CONTENT));

@@ -131,6 +131,9 @@ final class Store {
     boolean pipOnHome() { return is("autoPip", true); }
 
     /** Everything of the settings page back to how it came. What belongs to videos and folders, and the used links, stay. */
+    /** One of App.THEMES. */
+    int theme() { return prefs.getInt("theme", App.LIKE_SYSTEM); }
+
     void resetSettings() {
         SharedPreferences.Editor e = prefs.edit();
         for (String k : prefs.getAll().keySet()) {

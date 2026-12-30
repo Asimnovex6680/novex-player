@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="?attr/selectableItemBackground" android:gravity="center_vertical" android:minHeight="56dp" android:orientation="horizontal" android:paddingHorizontal="16dp" android:paddingVertical="8dp">
     <ImageView android:id="@+id/optIcon" android:layout_width="24dp" android:layout_height="24dp" android:layout_marginEnd="16dp" android:importantForAccessibility="no" />
     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-        <TextView android:id="@+id/optTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#fff" android:textSize="15sp" />
+        <TextView android:id="@+id/optTitle" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="@color/text" android:textSize="15sp" />
         <TextView android:id="@+id/optSummary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:textColor="@color/dim" android:textSize="12sp" />
     </LinearLayout>
     <TextView android:id="@+id/optValue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:ellipsize="end" android:gravity="end" android:maxLines="2" android:maxWidth="140dp" android:textColor="@color/accent_text" android:textSize="13sp" />
