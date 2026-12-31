@@ -24,6 +24,9 @@ final class Library {
     /** The private folder, see Vault. Never one of the lines of the library. */
     static final long PRIVATE = Long.MIN_VALUE + 2;
 
+    /** Novex-only videos, see Novex. */
+    static final long NOVEX = Long.MIN_VALUE + 3;
+
     /** The user's playlists come after these. Their numbers are made from the name, so they stay the same. */
     private static final long PLAYLISTS = Long.MIN_VALUE + 1000;
 

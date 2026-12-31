@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.7
+
+New
+- Novex-only videos without a password, now the normal case: they open with one tap in every Novex Player from 3.7 on, and in no other player.
+  "Protect with a password" is still there for videos that not everybody with Novex Player may see. Files made with 3.6 still play.
+- "Novex videos" at the top of the library: the ones made on this phone, and those opened from other apps such as WhatsApp. The latter are copied into the app,
+  still encrypted, if enough storage stays free (Settings > Library > Keep Novex videos). They are there without any permission, with picture and position.
+- Sharing a Novex-only video also sends the link of the app. Menu > "Share the app" sends the link alone.
+
 ## 3.6
 
 New

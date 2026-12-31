@@ -36,6 +36,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -58,6 +59,9 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
     private static final String READ = Build.VERSION.SDK_INT >= 33
             ? Manifest.permission.READ_MEDIA_VIDEO : Manifest.permission.READ_EXTERNAL_STORAGE;
+
+    /** The real app, also in a test version of it. */
+    static final String APP_LINK = "https://play.google.com/store/apps/details?id=com.asim.novexplayer";
 
     private static final int MANY = 500; // Android fails on very long lists
 
@@ -91,6 +95,10 @@ public class MainActivity extends AppCompatActivity {
     private ActivityResultLauncher<IntentSenderRequest> writer;
 
     private final Runnable reload = this::load;
+    private final Runnable cameIn = () -> {
+        dirty = true;
+        if (started) load(); // or else onStart does
+    };
     private final ContentObserver observer = new ContentObserver(handler) {
         @Override public void onChange(boolean self) {
             dirty = true;
@@ -135,7 +143,9 @@ public class MainActivity extends AppCompatActivity {
                 else videoMenu(row.video);
             }
             @Override public void hold(Row row) {
-                if (!row.isFolder()) toggle(row.video.uri);
+                if (!row.isFolder() && row.video.folderId == Library.NOVEX) { // cannot be chosen together with others: most actions are different
+                    if (selected.isEmpty()) videoMenu(row.video);
+                } else if (!row.isFolder()) toggle(row.video.uri);
                 else if (!Library.madeUp(row.video.folderId) || Library.isPlaylist(row.video.folderId)) folderMenu(row.video);
             }
         });
@@ -179,6 +189,7 @@ public class MainActivity extends AppCompatActivity {
         deleteBtn = findViewById(R.id.deleteBtn);
         allBtn.setOnClickListener(v -> {
             List<Video> shown = visible();
+            shown.removeIf(x -> x.folderId == Library.NOVEX);
             boolean every = true;
             for (Video x : shown) every &= selected.contains(x.uri);
             if (every) selected.clear();
@@ -209,6 +220,7 @@ public class MainActivity extends AppCompatActivity {
             @Override public void afterTextChanged(Editable e) { show(true); }
         });
         getOnBackPressedDispatcher().addCallback(this, back);
+        Novex.changed = cameIn;
         getContentResolver().registerContentObserver(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, true, observer);
         if (state != null && state.containsKey("folder")) {
             openFolder = state.getLong("folder");
@@ -257,6 +269,7 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (panel != null) panel.dismiss();
+        if (Novex.changed == cameIn) Novex.changed = null;
         if (Build.VERSION.SDK_INT >= 29 && Sealer.listener == sealing) Sealer.listener = null;
         if (working != null) working.dismiss();
         getContentResolver().unregisterContentObserver(observer);
@@ -310,15 +323,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void load() {
         access = access();
-        if (!allowed()) {
+        boolean ok = allowed();
+        if (!ok) {
             found = all = Collections.emptyList();
             show(false);
-            return;
         }
         dirty = false;
         thumbs.retryBroken();
         io.execute(() -> {
-            List<Video> v = Library.load(getContentResolver());
+            List<Video> v = ok ? Library.load(getContentResolver()) : new ArrayList<>();
+            v.addAll(new Novex(this).list()); // our own files: they need no permission
             handler.post(() -> {
                 found = v;
                 withoutHidden();
@@ -378,6 +392,7 @@ public class MainActivity extends AppCompatActivity {
         boolean asFolders = folders() && openFolder == null && query().isEmpty();
         List<Row> rows = new ArrayList<>(), own = new ArrayList<>();
         if (openFolder == null && query().isEmpty() && selected.isEmpty()) {
+            addMadeUp(own, Library.NOVEX, Novex.TITLE);
             if (store.is("unfinished", true)) addMadeUp(own, Library.UNFINISHED, "Continue watching");
             addMadeUp(own, Library.FAVOURITES, "Favorites");
             for (String name : playlists.keySet()) addMadeUp(own, Library.playlist(name), name);
@@ -385,6 +400,7 @@ public class MainActivity extends AppCompatActivity {
         if (asFolders) {
             Map<Long, List<Video>> groups = new LinkedHashMap<>();
             for (Video v : videos) groups.computeIfAbsent(v.folderId, k -> new ArrayList<>()).add(v);
+            groups.remove(Library.NOVEX); // at the top
             for (List<Video> g : groups.values()) {
                 long bytes = 0;
                 int fresh = 0;
@@ -462,6 +478,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openRow(Row row) {
+        if (!selected.isEmpty() && row.video.folderId == Library.NOVEX) return;
         if (!selected.isEmpty() && !row.isFolder()) {
             toggle(row.video.uri);
         } else if (row.isFolder()) {
@@ -532,7 +549,12 @@ public class MainActivity extends AppCompatActivity {
         o.section("More");
         if (Build.VERSION.SDK_INT >= 30) o.row(R.drawable.op_lock, "Private folder", "Videos behind a PIN", null, () -> startActivity(new Intent(this, PrivateActivity.class)));
         if (Build.VERSION.SDK_INT >= 30 && allowed()) o.row(R.drawable.op_delete, "Recycle bin", null, this::readBin);
+        o.row(R.drawable.op_link, "Share the app", null, () -> send(new Intent(Intent.ACTION_SEND).setType("text/plain"), "Novex Player: " + APP_LINK));
         if (partial()) o.row(R.drawable.op_add, "Allow access to more videos", null, this::askPermission);
+        else if (!allowed()) o.row(R.drawable.op_add, "Allow access to the videos on this phone", null, () -> {
+            askedByButton = true;
+            askPermission();
+        });
         o.row(R.drawable.op_settings, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)));
         p.show();
     }
@@ -772,14 +794,33 @@ public class MainActivity extends AppCompatActivity {
         }
         names.add("Add to playlist");
         acts.add(() -> addToPlaylist(Collections.singletonList(v.uri)));
+        boolean novex = v.folderId == Library.NOVEX;
         names.add("Share");
-        acts.add(() -> share(new ArrayList<>(Collections.singletonList(v.uri))));
-        names.add("Select several");
-        acts.add(() -> toggle(v.uri));
+        acts.add(() -> {
+            if (novex) shareNovex(v);
+            else share(new ArrayList<>(Collections.singletonList(v.uri)));
+        });
+        if (!novex) {
+            names.add("Select several");
+            acts.add(() -> toggle(v.uri));
+        }
         names.add("Details");
         acts.add(() -> new AlertDialog.Builder(this).setTitle(v.name).setMessage("Folder: " + v.folder
                 + "\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
                 + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null).show());
+        if (novex) {
+            names.add("Rename");
+            acts.add(() -> ask("Rename", "New name", v.name, InputType.TYPE_CLASS_TEXT, s -> {
+                if (!s.isEmpty()) novex(n -> n.rename(v, s));
+            }));
+            names.add("Delete");
+            acts.add(() -> new AlertDialog.Builder(this).setTitle("Delete \"" + v.name + "\"?").setMessage("This Novex-only video is deleted forever. The recycle bin does not get it.")
+                    .setPositiveButton("Delete", (d, w) -> novex(n -> {
+                        if (!n.delete(v)) handler.post(() -> toast("The video could not be deleted"));
+                    })).setNegativeButton("Cancel", null).show());
+            choose(v.name, names, acts);
+            return;
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             names.add("Make a Novex-only copy");
             acts.add(() -> askSeal(v));
@@ -810,9 +851,29 @@ public class MainActivity extends AppCompatActivity {
         @Override public void over(Uri file, String name) {
             if (working != null) working.dismiss();
             working = null;
-            if (file != null) sealed(file, name);
+            if (file == null) return;
+            load();
+            sealed(file, name);
         }
     };
+
+    /** Something with the files, and then the list anew. */
+    private void novex(java.util.function.Consumer<Novex> work) {
+        io.execute(() -> {
+            work.accept(new Novex(this));
+            handler.post(this::load);
+        });
+    }
+
+    private void shareNovex(Video v) { shareNovex(new Novex(this).shared(v), v.name); }
+
+    /** With the link: whoever gets the video needs the app. Some apps leave out the text next to a file, so there is also "Share the app" in the menu. */
+    private void shareNovex(Uri file, String name) {
+        send(new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                "\"" + name + "\" plays only in Novex Player. Get the app here: " + APP_LINK);
+    }
+
+    private void send(Intent i, String text) { startActivity(Intent.createChooser(i.putExtra(Intent.EXTRA_TEXT, text), null)); }
 
     @RequiresApi(29)
     void askSeal(Video v) {
@@ -828,26 +889,50 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(p, p / 2, p, 0);
+        SwitchCompat lock = new SwitchCompat(this);
+        lock.setText("Protect with a password");
+        lock.setPadding(0, p / 2, 0, p / 2);
+        TextView what = new TextView(this);
+        box.addView(what);
+        box.addView(lock);
         EditText[] twice = {new EditText(this), new EditText(this)};
         for (int i = 0; i < 2; i++) {
             twice[i].setHint(i == 0 ? "Password" : "The same password again");
             twice[i].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            twice[i].setVisibility(View.GONE);
             box.addView(twice[i]);
         }
+        lock.setOnCheckedChangeListener((b, on) -> {
+            for (EditText e : twice) e.setVisibility(on ? View.VISIBLE : View.GONE);
+            what.setText(on ? "Only Novex Player can play the copy, and only with this password. A forgotten password cannot be recovered, so keep the original video."
+                    : "A copy that only Novex Player can play, on any phone. Other players cannot open it. Everybody who gets the file and has Novex Player can watch it.");
+            if (on) twice[0].requestFocus();
+        });
+        lock.setChecked(true);
+        lock.setChecked(!Sealed.hasAppKey()); // built without the key: only with a password
+        if (!Sealed.hasAppKey()) lock.setVisibility(View.GONE);
         ScrollView scroll = new ScrollView(this); // the keyboard leaves little room
         scroll.addView(box);
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Novex-only copy").setMessage("An encrypted copy that only Novex Player can play, and only with this password. "
-                + "A forgotten password cannot be recovered, so keep the original video.").setView(scroll).setPositiveButton("Make copy", null).setNegativeButton("Cancel", null).show();
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Novex-only copy").setView(scroll).setPositiveButton("Make copy", null).setNegativeButton("Cancel", null).show();
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b -> { // stays open until it is right
+            if (!lock.isChecked()) {
+                d.dismiss();
+                make(v, null);
+                return;
+            }
             String a = Sealed.tidy(twice[0].getText().toString());
             twice[0].setError(a.length() < Sealed.SHORTEST ? "At least " + Sealed.SHORTEST + " characters" : null);
             twice[1].setError(a.equals(Sealed.tidy(twice[1].getText().toString())) ? null : "Not the same password");
             if (twice[0].getError() != null || twice[1].getError() != null) return;
             d.dismiss();
-            Sealer.start(this, v.uri, v.name, a);
-            if (Sealer.busy()) showWork();
+            make(v, a);
         });
-        twice[0].requestFocus();
+    }
+
+    @RequiresApi(29)
+    private void make(Video v, String password) {
+        Sealer.start(this, v, password);
+        if (Sealer.busy()) showWork();
     }
 
     /** "Hide" only takes the window away: the copy goes on. */
@@ -859,9 +944,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void sealed(Uri file, String name) {
-        new AlertDialog.Builder(this).setTitle("Novex-only copy is ready").setMessage(name + "\n\nSaved in Download/Novex Player. To play it later: menu > Open file.")
-                .setPositiveButton("Share", (d, w) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/octet-stream")
-                        .putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)))
+        new AlertDialog.Builder(this).setTitle("Novex-only copy is ready").setMessage(name + "\n\nIt is in \"Novex videos\" now, and as a file in Download/Novex Player.")
+                .setPositiveButton("Share", (d, w) -> shareNovex(file, name.substring(0, name.length() - Sealed.ENDING.length())))
                 .setNeutralButton("Play", (d, w) -> play(file, Collections.emptyList())).setNegativeButton("Close", null).show();
     }
 

@@ -17,17 +17,20 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * A Novex-only video (.novex): a whole video file, encrypted with a password. Other players see only noise.
+ * A Novex-only video (.novex): a whole video file, encrypted. Other players see only noise.
  *
- * Head: "NOVEXVID", version (1 byte), rounds (int), salt (16 bytes), length of the video (long), and a tag that only the right password makes.
+ * Head: "NOVEXVID", kind (1 byte), number (int), salt (16 bytes), length of the video (long), and a tag that only the right key makes.
+ * Kind 1 needs a password; the number is how many rounds PBKDF2 makes with it. Kind 2 opens in every Novex Player: its key is made from the one that is
+ * built into the app, and the number says which of them (there is only 1 so far). That keeps other players out, but nobody who takes the app apart.
  * Then the video in blocks of 64 KB, each with AES-256-GCM and its own tag, so the player can begin at any of them.
- * The key comes from the password and the salt, which is new for every file: so the number of the block is enough as nonce.
+ * The key of a file also comes from its salt, which is new for every file: so the number of the block is enough as nonce.
  * The head is part of every tag. Blocks that were changed, moved or left out are noticed.
  */
 final class Sealed {
@@ -35,19 +38,24 @@ final class Sealed {
     static final int SHORTEST = 8; // of a password. Whoever has the file can try as many as he likes
     static final int MAGIC = 8, HEAD = 53, TAG = 16, BLOCK = 1 << 16;
     private static final byte[] START = "NOVEXVID".getBytes(StandardCharsets.US_ASCII);
-    private static final int VERSION = 1, FIXED = HEAD - TAG, SALT = 16;
+    private static final int PASSWORD = 1, FREE = 2, FIXED = HEAD - TAG, SALT = 16;
     private static final int ROUNDS = 300_000, MOST_ROUNDS = 5_000_000; // more would keep the phone busy for minutes: not one of our files
 
-    /** The files whose password was typed, until the player is closed. */
+    /** The one built into the app, or null: it is not in the source, see README. The same in every version, or older videos stay shut. */
+    static byte[] appKey = bytes(BuildConfig.NOVEX_KEY);
+
+    /** The files that were opened, until the player is closed. */
     private static final Map<Uri, Sealed> open = new ConcurrentHashMap<>();
 
     /** Not a missing file, but Media3 tries every other problem three more times before it tells us. */
     static final class Locked extends FileNotFoundException {
         final Uri uri;
+        final boolean free; // no password needed, only unlock()
 
-        Locked(Uri uri) {
-            super("password needed");
+        Locked(Uri uri, byte[] first) {
+            super("locked");
             this.uri = uri;
+            free = first[MAGIC] == FREE;
         }
     }
 
@@ -70,15 +78,25 @@ final class Sealed {
 
     static void forget() { open.clear(); }
 
-    /** The first MAGIC bytes of a file. */
-    static boolean is(byte[] first) { return Arrays.equals(first, START); }
+    /** The first bytes of a file: MAGIC or more. */
+    static boolean is(byte[] first) { return Arrays.equals(Arrays.copyOf(first, MAGIC), START); }
 
-    /** Makes the head of a new file. Slow on purpose, like {@link #read}: not on the main thread. */
+    /** Can videos without a password be made with this app? */
+    static boolean hasAppKey() { return appKey != null; }
+
+    private static byte[] bytes(String hex) {
+        if (hex.isEmpty()) return null;
+        byte[] b = new byte[hex.length() / 2];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+        return b;
+    }
+
+    /** Makes the head of a new file. A null password: for everybody with Novex Player. Slow on purpose, like {@link #read}: not on the main thread. */
     static Sealed create(String password, long length) throws GeneralSecurityException {
         byte[] salt = new byte[SALT];
         new SecureRandom().nextBytes(salt);
-        byte[] head = ByteBuffer.allocate(FIXED).put(START).put((byte) VERSION).putInt(ROUNDS).put(salt).putLong(length).array();
-        return new Sealed(head, length, key(password, salt, ROUNDS));
+        byte[] head = ByteBuffer.allocate(FIXED).put(START).put((byte) (password == null ? FREE : PASSWORD)).putInt(password == null ? 1 : ROUNDS).put(salt).putLong(length).array();
+        return new Sealed(head, length, password == null ? appKey(salt) : key(password, salt, ROUNDS));
     }
 
     void writeHead(OutputStream out) throws IOException, GeneralSecurityException {
@@ -86,6 +104,16 @@ final class Sealed {
         out.write(cipher(Cipher.ENCRYPT_MODE, -1).doFinal());
     }
 
+    static Sealed read(Context c, Uri uri, String password) throws IOException {
+        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("not opened");
+            return read(in, password);
+        } catch (RuntimeException e) { // whatever the app it comes from throws
+            throw new IOException(e);
+        }
+    }
+
+    /** The password only counts where one is needed. */
     static Sealed read(InputStream in, String password) throws IOException {
         byte[] head = new byte[FIXED], tag = new byte[TAG];
         try {
@@ -98,34 +126,38 @@ final class Sealed {
         byte[] first = new byte[MAGIC], salt = new byte[SALT];
         b.get(first);
         if (!is(first)) throw new Refused("This is not a Novex-only video");
-        if (b.get() != VERSION) throw new Refused("This video needs a newer version of Novex Player");
-        int rounds = b.getInt();
+        int kind = b.get(), number = b.getInt();
+        boolean free = kind == FREE;
+        if (!free && kind != PASSWORD || free && number != 1) throw new Refused("This video needs a newer version of Novex Player");
+        if (free && appKey == null) throw new Refused("This video needs the official Novex Player");
+        if (!free && password == null) throw new Refused("This video needs a password");
         b.get(salt);
         long length = b.getLong();
-        if (rounds < 1 || rounds > MOST_ROUNDS || length < 0) throw new Refused("This file is damaged or incomplete");
+        if (number < 1 || number > MOST_ROUNDS || length < 0) throw new Refused("This file is damaged or incomplete");
         try {
-            Sealed s = new Sealed(head, length, key(password, salt, rounds));
+            Sealed s = new Sealed(head, length, free ? appKey(salt) : key(password, salt, number));
             s.cipher(Cipher.DECRYPT_MODE, -1).doFinal(tag);
             return s;
         } catch (AEADBadTagException e) {
-            throw new Refused("Wrong password");
+            throw new Refused(free ? "This file is damaged or incomplete" : "Wrong password");
         } catch (GeneralSecurityException e) {
             throw new IOException(e);
         }
     }
 
-    /** From now on the player can read this file. */
+    /** From now on the player can read this file. The password may be null for one that has none. */
     static void unlock(Context c, Uri uri, String password) throws IOException {
-        Sealed s;
-        try (InputStream in = c.getContentResolver().openInputStream(uri)) {
-            if (in == null) throw new IOException("not opened");
-            s = read(in, password);
-        } catch (RuntimeException e) { // whatever the app it comes from throws
-            throw new IOException(e);
-        }
+        Sealed s = read(c, uri, password);
         long there = SeekFixer.size(c, uri);
         if (there > 0 && there < s.size()) throw new Refused("This file is incomplete. Copy or download it again");
         open.put(uri, s);
+    }
+
+    /** Different for every file ever made, and the same for all copies of it. */
+    String id() {
+        StringBuilder s = new StringBuilder();
+        for (int i = MAGIC + 5; i < MAGIC + 5 + SALT; i++) s.append(String.format("%02x", head[i]));
+        return s.toString();
     }
 
     /** Of the whole file. */
@@ -151,6 +183,13 @@ final class Sealed {
 
     /** Written the same way by every keyboard, and without the space that comes along when it is copied out of a message. */
     static String tidy(String password) { return Normalizer.normalize(password, Normalizer.Form.NFC).trim(); }
+
+    private static SecretKeySpec appKey(byte[] salt) throws GeneralSecurityException {
+        if (appKey == null) throw new GeneralSecurityException("no key in this build");
+        Mac m = Mac.getInstance("HmacSHA256");
+        m.init(new SecretKeySpec(appKey, "HmacSHA256"));
+        return new SecretKeySpec(m.doFinal(salt), "AES");
+    }
 
     private static SecretKeySpec key(String password, byte[] salt, int rounds) throws GeneralSecurityException {
         PBEKeySpec spec = new PBEKeySpec(tidy(password).toCharArray(), salt, rounds, 256);

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only these can be shared by us, and only one by one: encrypted Novex-only videos. Never the private folder. -->
+<paths>
+    <files-path name="novex" path="novex/" />
+</paths>

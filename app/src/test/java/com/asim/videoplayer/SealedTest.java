@@ -58,11 +58,18 @@ public class SealedTest {
     private final File file = new File(context.getFilesDir(), "film.novex");
     private final Uri uri = Uri.fromFile(file);
 
-    @Before public void before() { Sealed.forget(); }
+    @Before public void before() {
+        Sealed.forget();
+        Sealed.appKey = new byte[32];
+        Sealed.appKey[3] = 7;
+    }
+
     @After public void after() { Sealed.forget(); }
 
-    private static byte[] seal(byte[] video) throws Exception {
-        Sealed s = Sealed.create(PASSWORD, video.length);
+    private static byte[] seal(byte[] video) throws Exception { return seal(video, PASSWORD); }
+
+    private static byte[] seal(byte[] video, String password) throws Exception {
+        Sealed s = Sealed.create(password, video.length);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         s.writeHead(out);
         byte[] closed = new byte[Sealed.BLOCK + Sealed.TAG];
@@ -152,13 +159,41 @@ public class SealedTest {
         other[Sealed.HEAD - Sealed.TAG - 1]++; // the length
         assertEquals("Wrong password", refused(other, PASSWORD));
         other = closed.clone();
-        other[8] = 2;
+        other[8] = 3;
         assertEquals("This video needs a newer version of Novex Player", refused(other, PASSWORD));
         other = closed.clone();
         other[9] = 127; // rounds for hours
         assertEquals("This file is damaged or incomplete", refused(other, PASSWORD));
         assertEquals("This file is damaged or incomplete", refused(Arrays.copyOf(closed, 20), PASSWORD));
         assertEquals("This is not a Novex-only video", refused(new byte[100], PASSWORD));
+    }
+
+    @Test public void withoutPassword() throws Exception {
+        byte[] video = noise(Sealed.BLOCK + 10), closed = seal(video, null);
+        Files.write(file.toPath(), closed);
+        assertTrue(assertThrows(Sealed.Locked.class, () -> read(0, C.LENGTH_UNSET)).free);
+        Sealed.unlock(context, uri, null);
+        assertArrayEquals(video, read(0, C.LENGTH_UNSET));
+        SealedPicture data = new SealedPicture(Sealed.known(uri), new java.io.FileInputStream(file).getChannel());
+        byte[] some = new byte[40];
+        assertEquals(40, data.readAt(Sealed.BLOCK - 35, some, 0, 40)); // over the edge of two blocks
+        assertArrayEquals(Arrays.copyOfRange(video, Sealed.BLOCK - 35, Sealed.BLOCK + 5), some);
+        assertEquals(10, data.readAt(Sealed.BLOCK, some, 0, 40));
+        assertEquals(-1, data.readAt(video.length, some, 0, 40));
+
+        assertEquals("This video needs a password", refused(seal(video), null));
+        Sealed.appKey[3] = 8; // another app
+        assertEquals("This file is damaged or incomplete", refused(closed, null));
+        Sealed.appKey = null; // built without the key
+        assertEquals("This video needs the official Novex Player", refused(closed, null));
+        assertArrayEquals(noise(9), open(seal(noise(9)))); // a password always works
+    }
+
+    private byte[] open(byte[] closed) throws Exception {
+        Sealed.forget();
+        Files.write(file.toPath(), closed);
+        Sealed.unlock(context, uri, PASSWORD);
+        return read(0, C.LENGTH_UNSET);
     }
 
     // ---------------------------------------------------------------- the screens
@@ -188,6 +223,15 @@ public class SealedTest {
         assertEquals(texts.length, f.size());
         for (int i = 0; i < texts.length; i++) f.get(i).setText(texts[i]);
         dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+    }
+
+    private static androidx.appcompat.widget.SwitchCompat aSwitch(View v) {
+        if (v instanceof androidx.appcompat.widget.SwitchCompat) return (androidx.appcompat.widget.SwitchCompat) v;
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) {
+            androidx.appcompat.widget.SwitchCompat s = aSwitch(((ViewGroup) v).getChildAt(i));
+            if (s != null) return s;
+        }
+        return null;
     }
 
     private static boolean secure(PlayerActivity a) { return (a.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0; }
@@ -233,6 +277,65 @@ public class SealedTest {
         ctl.pause().stop().destroy();
     }
 
+    @Test public void opensAndIsKeptWithoutAPassword() throws Exception {
+        org.robolectric.shadows.ShadowStatFs.registerStats(context.getFilesDir(), 1 << 30, 1 << 30, 1 << 30);
+        ShadowDialog.reset();
+        Media.video = null;
+        Robolectric.setupContentProvider(Media.class, "media");
+        Files.write(file.toPath(), seal(film(), null));
+        Novex novex = new Novex(context);
+        assertTrue(novex.list().isEmpty());
+        ActivityController<PlayerActivity> ctl = Robolectric.buildActivity(PlayerActivity.class, new Intent(Intent.ACTION_VIEW, uri));
+        PlayerActivity a = ctl.setup().get();
+        Player player = ((PlayerView) a.findViewById(R.id.playerView)).getPlayer();
+        until(() -> player.getPlaybackState() == Player.STATE_READY);
+        assertNull("nothing is asked", dialog());
+        assertTrue(secure(a));
+        assertTrue(player.getPlayWhenReady());
+        until(() -> !novex.list().isEmpty());
+        until(() -> Novex.twin(uri) != null);
+        player.seekTo(600_000);
+        a.finish();
+        ctl.pause().stop().destroy();
+
+        Video v = novex.list().get(0);
+        assertEquals("film", v.name);
+        assertEquals(1_200_000, v.duration, 100);
+        assertTrue(Novex.here(context, v.uri));
+        assertFalse(Novex.here(context, uri));
+        assertArrayEquals("still encrypted", Files.readAllBytes(file.toPath()), Files.readAllBytes(new File(v.uri.getPath()).toPath()));
+        assertEquals("goes on where it was", 600_000, new Store(context).resumeFrom(v.uri.toString()), 1000);
+        Uri shared = novex.shared(v);
+        assertEquals("content", shared.getScheme());
+
+        Library.queue = Arrays.asList(v, new Video(uri, "second", Library.NOVEX, "", 1, 1, 1, 1, 1)); // from the library, with a next one
+        ctl = Robolectric.buildActivity(PlayerActivity.class, new Intent(Intent.ACTION_VIEW, v.uri).putExtra(PlayerActivity.EXTRA_QUEUE, true));
+        PlayerActivity b = ctl.setup().get();
+        Player again = ((PlayerView) b.findViewById(R.id.playerView)).getPlayer();
+        until(() -> again.getPlaybackState() == Player.STATE_READY);
+        again.seekToNextMediaItem();
+        until(() -> again.getPlaybackState() == Player.STATE_READY && again.getCurrentMediaItemIndex() == 1);
+        assertTrue(secure(b));
+        b.finish();
+        ctl.pause().stop().destroy();
+        assertEquals("not kept twice", 1, novex.list().size());
+
+        novex.rename(v, "Other");
+        assertEquals("Other", novex.list().get(0).name);
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) { // shown without any permission
+            MainActivity m = c.setup().get();
+            androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
+            until(() -> l.getAdapter().getItemCount() > 0);
+            Row r = ((RowAdapter) l.getAdapter()).getCurrentList().get(0);
+            assertEquals(Library.NOVEX, r.video.folderId);
+            assertEquals(1, r.count);
+        }
+        assertTrue(novex.delete(novex.list().get(0)));
+        assertTrue(novex.list().isEmpty());
+        assertEquals(0, new File(context.getFilesDir(), "novex").list().length);
+        Library.queue = java.util.Collections.emptyList();
+    }
+
     /** A pretend MediaStore: one video, and one new file. */
     public static class Media extends android.content.ContentProvider {
         static File video, made;
@@ -267,6 +370,7 @@ public class SealedTest {
             MainActivity m = c.setup().get();
             Video v = new Video(Uri.parse("content://media/external/video/media/1"), "My film.mp4", 1, "Camera", 1, 1, 1, 1, 1);
             m.askSeal(v);
+            aSwitch(dialog().getWindow().getDecorView()).setChecked(true);
             type("short", "short");
             assertTrue(dialog().isShowing());
             type(PASSWORD, "correct house");
@@ -284,8 +388,30 @@ public class SealedTest {
         Sealed.unlock(context, uri, PASSWORD);
         assertArrayEquals(film(), read(0, C.LENGTH_UNSET));
 
+        assertEquals("My film", new Novex(context).list().get(0).name);
+
+        // Without a password: one touch
+        Video film = new Video(Uri.parse("content://media/external/video/media/1"), "My film.mp4", 1, "Camera", 1, 1, 1, 1, 1);
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity m = c.setup().get();
+            m.askSeal(film);
+            assertFalse(aSwitch(dialog().getWindow().getDecorView()).isChecked());
+            dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            assertTrue(Sealer.busy());
+            until(() -> !Sealer.busy());
+            dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick(); // share
+            Intent sent = null;
+            shadowOf(getMainLooper()).idle();
+            for (Intent i; sent == null && (i = shadowOf(m).getNextStartedActivity()) != null; ) sent = i.getParcelableExtra(Intent.EXTRA_INTENT); // the question for permission is one too
+            assertEquals("content://media/external/downloads/9", sent.getParcelableExtra(Intent.EXTRA_STREAM).toString());
+            assertTrue(sent.getStringExtra(Intent.EXTRA_TEXT).contains(MainActivity.APP_LINK));
+        }
+        Sealed.forget();
+        Sealed.unlock(context, uri, null);
+        assertArrayEquals(film(), read(0, C.LENGTH_UNSET));
+
         // Stopped: nothing half made stays
-        Sealer.start(context, Uri.parse("content://media/external/video/media/1"), "My film.mp4", PASSWORD);
+        Sealer.start(context, film, PASSWORD);
         Sealer.cancel();
         until(() -> !Sealer.busy());
         assertFalse(file.exists());

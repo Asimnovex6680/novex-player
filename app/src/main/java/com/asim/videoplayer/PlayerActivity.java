@@ -170,6 +170,7 @@ public class PlayerActivity extends AppCompatActivity {
     private volatile long frameUs = C.TIME_UNSET; // the picture on the screen, set by the player's own thread
     private volatile Runnable frameShown; // while single pictures are looked at
     private String saving = "";
+    private String keeping; // the last video that Novex was asked to keep
     private boolean guarded; // a Novex-only video is open: no way for its picture or sound out of the app
     private long sentTo = C.TIME_UNSET, wantedAt; // see place()
     private long credits, tickedAt = -1; // how long before the end the next video starts, and where the last tick was
@@ -381,6 +382,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void findQueue(Uri uri) {
         new Thread(() -> {
             List<Video> videos = Library.load(getContentResolver());
+            videos.addAll(new Novex(this).list());
             List<String> list = store.playlists().get(String.valueOf(getIntent().getStringExtra(EXTRA_LIST)));
             if (list != null) {
                 videos.removeIf(v -> !list.contains(v.uri.toString()));
@@ -752,6 +754,7 @@ public class PlayerActivity extends AppCompatActivity {
         MediaItem m = exo.getCurrentMediaItem();
         if (m == null) return;
         guard(Sealed.known(Uri.parse(m.mediaId)) != null);
+        unlockNext();
         title.setText(m.mediaMetadata.title);
         if (store.history() && !secret()) store.prefs.edit().putString("last", m.mediaId).apply();
         triedSoftware = triedSound = false;
@@ -852,6 +855,7 @@ public class PlayerActivity extends AppCompatActivity {
                 }
                 showTime(position());
                 checkSeekable();
+                if (guarded) keep();
             }
             if (s == Player.STATE_ENDED) {
                 savePosition();
@@ -956,7 +960,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (m == null || isFinishing()) return;
         for (Throwable t = e; t != null; t = t.getCause()) {
             if (!(t instanceof Sealed.Locked)) continue;
-            askPassword(((Sealed.Locked) t).uri);
+            Sealed.Locked l = (Sealed.Locked) t;
+            if (l.free) openFree(l.uri);
+            else askPassword(l.uri);
             return;
         }
         // Not a video file, and the link does not say what it is: it may be a playlist.
@@ -1043,6 +1049,59 @@ public class PlayerActivity extends AppCompatActivity {
         if (!gestures.locked) setControls(true);
     }
 
+    /** A Novex-only video without a password. Only now, so that nothing of it is seen before guard(). */
+    private void openFree(Uri uri) {
+        new Thread(() -> {
+            String wrong = unlock(uri, null);
+            handler.post(() -> {
+                if (exo == null || isFinishing() || exo.getPlaybackState() != Player.STATE_IDLE) return;
+                if (wrong != null) {
+                    prep(wrong, false);
+                    errorShown = true;
+                    if (!gestures.locked) setControls(true);
+                    return;
+                }
+                guard(Sealed.known(Uri.parse(exo.getCurrentMediaItem().mediaId)) != null);
+                exo.prepare();
+            });
+        }).start();
+    }
+
+    /** Null when it is open now, or else why not. Slow with a password. */
+    private String unlock(Uri uri, String password) {
+        try {
+            Sealed.unlock(getApplicationContext(), uri, password);
+            return null;
+        } catch (Sealed.Refused e) {
+            return e.getMessage();
+        } catch (IOException e) {
+            return "The file could not be read";
+        }
+    }
+
+    /** So the next one begins without a stop. It would also work without this: see failed(). */
+    private void unlockNext() {
+        int i = exo.getNextMediaItemIndex();
+        if (i == C.INDEX_UNSET) return;
+        Uri next = Uri.parse(exo.getMediaItemAt(i).mediaId);
+        if (Novex.here(this, next) && Sealed.known(next) == null) new Thread(() -> unlock(next, null)).start();
+    }
+
+    /** One that came from another app goes into "Novex videos", or it could not be found again. */
+    private void keep() {
+        MediaItem m = exo.getCurrentMediaItem();
+        Uri uri = Uri.parse(m.mediaId);
+        Sealed s = Sealed.known(uri);
+        if (s == null || secret() || m.mediaId.equals(keeping) || Novex.here(this, uri) || !store.is("keepNovex", true)) return;
+        keeping = m.mediaId;
+        Format f = exo.getVideoFormat();
+        new Novex(this).keep(uri, s, Util.fileName(String.valueOf(title.getText()).replaceAll("(?i)\\.novex$", "")), duration(), f == null ? 0 : f.width, f == null ? 0 : f.height, () -> {
+            if (exo == null || isDestroyed()) return;
+            savePosition();
+            osd("Saved in \"Novex videos\"");
+        });
+    }
+
     /** A Novex-only video. Without the password the player stands still, and "play" asks again. */
     private void askPassword(Uri uri) {
         prep("This video needs a password. Press play to type it in", false);
@@ -1064,15 +1123,7 @@ public class PlayerActivity extends AppCompatActivity {
             ok.setEnabled(false);
             d.setMessage("Checking...");
             new Thread(() -> {
-                String why = null;
-                try {
-                    Sealed.unlock(getApplicationContext(), uri, typed);
-                } catch (Sealed.Refused x) {
-                    why = x.getMessage();
-                } catch (IOException x) {
-                    why = "The file could not be read";
-                }
-                String wrong = why;
+                String wrong = unlock(uri, typed);
                 handler.post(() -> unlocked(d, uri, wrong));
             }).start();
         });
@@ -1145,7 +1196,10 @@ public class PlayerActivity extends AppCompatActivity {
     private void savePosition() {
         if (exo == null || exo.getCurrentMediaItem() == null || duration() <= 0 || exo.isCurrentMediaItemLive()) return;
         lastSave = SystemClock.elapsedRealtime();
-        store.savePosition(exo.getCurrentMediaItem().mediaId, position(), duration());
+        String key = exo.getCurrentMediaItem().mediaId;
+        store.savePosition(key, position(), duration());
+        Uri twin = guarded ? Novex.twin(Uri.parse(key)) : null;
+        if (twin != null) store.savePosition(twin.toString(), position(), duration());
     }
 
     private void setSoftware(boolean on, boolean byUser) {

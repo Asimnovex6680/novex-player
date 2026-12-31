@@ -21,6 +21,7 @@ import java.util.concurrent.Executors;
 
 /** Video thumbnails: made on two background threads, kept in a memory cache, skipped if scrolled away. */
 final class Thumbs {
+    private final Context context;
     private final ContentResolver cr;
     private final Set<Uri> broken = ConcurrentHashMap.newKeySet(); // do not try these on every scroll
     private final ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -40,7 +41,10 @@ final class Thumbs {
         cache.evictAll();
     }
 
-    Thumbs(Context c) { cr = c.getApplicationContext().getContentResolver(); }
+    Thumbs(Context c) {
+        context = c.getApplicationContext();
+        cr = context.getContentResolver();
+    }
 
     void into(ImageView view, Uri uri) {
         view.setTag(uri);
@@ -64,6 +68,7 @@ final class Thumbs {
     @SuppressWarnings("deprecation")
     private Bitmap make(Uri uri) {
         try {
+            if (Novex.here(context, uri)) return SealedPicture.of(context, uri, big ? 512 : 320, big ? 300 : 188);
             if ("file".equals(uri.getScheme())) { // in the private folder, which MediaStore does not know
                 return Build.VERSION.SDK_INT < 29 ? null : ThumbnailUtils.createVideoThumbnail(new File(uri.getPath()), big ? new Size(512, 300) : new Size(320, 188), null);
             }

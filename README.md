@@ -22,7 +22,8 @@ Rebuilt from the 1.2 APK, because its source was not available.
 | `Saver`, `SaveService` | saves a part of the video, or only its sound, as a new file, also after the app has left the screen |
 | `DelayedSound`, `DelayedText` | sound and subtitles later or earlier than the picture |
 | `PrivateActivity`, `Vault`, `Finger`, `PrivatePlayerActivity` | the private folder: lock and list, files and PIN, fingerprint, its player |
-| `Sealed`, `SealedSource`, `Sealer` | Novex-only videos: the encrypted file format (described there), playing and making them |
+| `Sealed`, `SealedSource`, `SealedPicture`, `Sealer` | Novex-only videos: the encrypted file format (described there), playing them, their thumbnails, making them |
+| `Novex` | the folder "Novex videos" |
 | `App` | start of the app, light or dark theme (colors: `values`, `values-night`) |
 | `Store` | settings, watched positions, added subtitles, bookmarks, favourites, playlists, hidden folders, intro and credits |
 
@@ -37,7 +38,11 @@ Needs JDK 17+ and the Android SDK (platform 36).
 A test version that installs beside the real app: set `APP_ID` and `APP_LABEL` too.
 Everything the app shows is in English.
 
-The key is not in the repo. Keep the same key for every update, or phones refuse to install it over the old app.
+Novex-only videos without a password also need `NOVEX_KEY` (64 hex digits, `openssl rand -hex 32`) in the environment. Without it a build has them only with a password.
+It must be the same for every release, or videos made before cannot be opened any more. It is not in the repo, but whoever takes the APK apart can find it:
+it keeps other players out, it does not keep a secret. For that there is the password.
+
+The signing key is not in the repo. Keep the same key for every update, or phones refuse to install it over the old app.
 Raise `versionCode` in `app/build.gradle` for every release.
 
 ## Licence

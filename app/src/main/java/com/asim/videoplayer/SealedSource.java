@@ -58,12 +58,12 @@ final class SealedSource implements DataSource {
         long length = file.open(spec);
         String scheme = spec.uri.getScheme();
         if (spec.position != 0 || scheme != null && scheme.startsWith("http")) return length;
-        some = new byte[Sealed.MAGIC];
+        some = new byte[Sealed.MAGIC + 1];
         for (int n; end < some.length && (n = file.read(some, end, some.length - end)) != C.RESULT_END_OF_INPUT; ) end += n;
         if (!Sealed.is(some)) return length;
         end = 0;
         file.close();
-        throw new Sealed.Locked(spec.uri);
+        throw new Sealed.Locked(spec.uri, some);
     }
 
     private void nextBlock() throws IOException {

@@ -1,5 +1,10 @@
 plugins { id 'com.android.application' }
 
+// Opens Novex-only videos without a password. Never in the repo, like the signing key, and always the same: with another one the videos made before stay shut.
+def novexKey = System.getenv('NOVEX_KEY') ?: ''
+if (novexKey && !(novexKey ==~ /[0-9a-fA-F]{64}/)) throw new GradleException('NOVEX_KEY must be 64 hex digits')
+if (!novexKey) logger.warn('NOVEX_KEY is not set: this build can neither make nor play Novex-only videos without a password')
+
 android {
     namespace 'com.asim.videoplayer'
     compileSdk 36
@@ -9,8 +14,9 @@ android {
         manifestPlaceholders = [label: System.getenv('APP_LABEL') ?: 'Novex Player']
         minSdk 26
         targetSdk 36
-        versionCode 20
-        versionName '3.6'
+        versionCode 21
+        versionName '3.7'
+        buildConfigField 'String', 'NOVEX_KEY', "\"${novexKey}\""
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
     }
     signingConfigs {
@@ -36,6 +42,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    buildFeatures { buildConfig = true }
     packaging { jniLibs { useLegacyPackaging = true } } // compressed: a smaller download
     androidResources { localeFilters += ['en'] }
     testOptions { unitTests { includeAndroidResources = true } }

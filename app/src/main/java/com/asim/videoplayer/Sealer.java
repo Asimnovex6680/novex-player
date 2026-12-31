@@ -36,12 +36,12 @@ final class Sealer {
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
-    private final Uri from;
-    private final String name;
+    private final Video from;
+    private final String name; // of the file
     private volatile boolean cancelled;
     private int percent;
 
-    private Sealer(Context c, Uri from, String name) {
+    private Sealer(Context c, Video from, String name) {
         context = c.getApplicationContext();
         this.from = from;
         this.name = name;
@@ -51,9 +51,10 @@ final class Sealer {
 
     static int percent() { return running == null ? 0 : running.percent; }
 
-    static void start(Context c, Uri from, String title, String password) {
+    /** A null password: every Novex Player can play it. */
+    static void start(Context c, Video from, String password) {
         if (running != null || Saver.busy()) return;
-        Sealer s = running = new Sealer(c, from, Util.fileName(title) + Sealed.ENDING);
+        Sealer s = running = new Sealer(c, from, Util.fileName(from.name) + Sealed.ENDING);
         SaveService.start(c);
         new Thread(() -> {
             Uri made = null;
@@ -76,7 +77,7 @@ final class Sealer {
     private Uri make(String password) throws IOException, GeneralSecurityException {
         ContentResolver cr = context.getContentResolver();
         Uri to = null;
-        try (ParcelFileDescriptor in = cr.openFileDescriptor(from, "r")) {
+        try (ParcelFileDescriptor in = cr.openFileDescriptor(from.uri, "r")) {
             if (in == null) throw new IOException("not opened");
             long length = in.getStatSize();
             if (length <= 0) throw new IOException("length not known");
@@ -101,6 +102,7 @@ final class Sealer {
             v.clear();
             v.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (cr.update(to, v, null, null) < 1) throw new IOException("not shown");
+            new Novex(context).made(sealed, to, Util.fileName(from.name), from);
             return to;
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             try {
