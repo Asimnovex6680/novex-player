@@ -36,6 +36,12 @@ If you make a Novex-only copy of a video, the app encrypts it on your phone and 
 Without a password, everybody who gets the file and has Novex Player can watch it. If you choose a password, it is not saved and not sent to anyone. We do not know it and cannot recover it.
 Novex-only videos you open from other apps are copied into the app's own storage, so you find them again under "Novex videos". You can delete them there, or switch this off in Settings > Library.
 
+## Sending to a phone nearby
+
+Videos you send to Novex Player on another phone go directly from phone to phone over Wi-Fi, encrypted. They do not pass through the internet or any server of ours.
+The camera is used only to read the QR code of the other phone; no picture is kept. Before Android 13, Android asks for the location permission before an app may create a Wi-Fi connection of its own.
+The app never reads your location.
+
 ## Internet
 
 The app uses the internet only to play links that you type in or open with it. The server of that link then sees your IP address, as it would with a web browser, and its own privacy policy applies.

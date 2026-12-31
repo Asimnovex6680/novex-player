@@ -1629,6 +1629,8 @@ public class ScreensTest {
             l.getChildAt(1).performClick(); // chooses too, does not play
             assertEquals("2 selected", title.getText().toString());
             m.findViewById(R.id.shareBtn).performClick();
+            idle(50);
+            choose("With another app");
             Intent i = shadowOf(m).getNextStartedActivity().getParcelableExtra(Intent.EXTRA_INTENT);
             assertEquals(Intent.ACTION_SEND_MULTIPLE, i.getAction());
             assertEquals(2, i.getParcelableArrayListExtra(Intent.EXTRA_STREAM).size());

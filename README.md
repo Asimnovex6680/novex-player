@@ -24,6 +24,7 @@ Rebuilt from the 1.2 APK, because its source was not available.
 | `PrivateActivity`, `Vault`, `Finger`, `PrivatePlayerActivity` | the private folder: lock and list, files and PIN, fingerprint, its player |
 | `Sealed`, `SealedSource`, `SealedPicture`, `Sealer` | Novex-only videos: the encrypted file format (described there), playing them, their thumbnails, making them |
 | `Novex` | the folder "Novex videos" |
+| `Transfer`, `SendActivity`, `ReceiveActivity` | videos from phone to phone |
 | `App` | start of the app, light or dark theme (colors: `values`, `values-night`) |
 | `Store` | settings, watched positions, added subtitles, bookmarks, favourites, playlists, hidden folders, intro and credits |
 
@@ -48,5 +49,5 @@ Raise `versionCode` in `app/build.gradle` for every release.
 ## Licence
 
 Novex Player is free software under the GNU General Public License 3.0, see `LICENSE`. It uses `org.jellyfin.media3:media3-ffmpeg-decoder` (GPL-3.0)
-for sound formats that phones often lack (AC3, E-AC3, DTS, TrueHD); its version must match the Media3 version. AndroidX, Media3 and the Material icons
+for sound formats that phones often lack (AC3, E-AC3, DTS, TrueHD); its version must match the Media3 version. AndroidX, Media3, ZXing (with zxing-android-embedded, for QR codes) and the Material icons
 are under the Apache License 2.0. Whoever gets the app must be able to get the source code of exactly that version: publish it with every release.

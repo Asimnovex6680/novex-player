@@ -117,9 +117,34 @@ final class Novex {
         });
     }
 
+    /** One that another phone sends, as it is. "in" begins at the head of the file, which is size bytes long. */
+    void receive(InputStream in, long size, String name, long duration, int width, int height) throws IOException {
+        byte[] head = new byte[Sealed.HEAD];
+        Sealed.fill(in, head);
+        if (!Sealed.is(head)) throw new IOException("not one of ours");
+        String id = Sealed.id(head);
+        Uri there = address(id, about(id));
+        boolean have = SeekFixer.size(context, there) == size;
+        dir.mkdirs();
+        File part = new File(dir, id + ".in" + PART);
+        try {
+            try (FileOutputStream out = new FileOutputStream(part)) {
+                out.write(head);
+                byte[] some = new byte[1 << 16];
+                for (int n; (n = in.read(some)) > 0; ) out.write(some, 0, n);
+                out.getFD().sync();
+            }
+            if (part.length() != size) throw new IOException("incomplete");
+            if (have) return; // it was here before
+            if (!part.renameTo(new File(dir, id)) || !write(id, null, name, duration, width, height)) throw new IOException("not kept");
+        } finally {
+            part.delete();
+        }
+    }
+
     private boolean copy(Uri from, Sealed s) {
         dir.mkdirs();
-        File[] old = dir.listFiles((d, n) -> n.endsWith(PART)); // the app was closed in the middle of it
+        File[] old = dir.listFiles((d, n) -> n.endsWith(PART) && !n.endsWith(".in" + PART)); // the app was closed in the middle of it
         if (old != null) for (File f : old) f.delete();
         if (dir.getUsableSpace() < s.size() + SPARE) return false;
         File part = new File(dir, s.id() + PART);

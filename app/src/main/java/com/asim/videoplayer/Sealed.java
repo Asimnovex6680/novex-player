@@ -15,6 +15,7 @@ import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongPredicate;
 import javax.crypto.AEADBadTagException;
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
@@ -93,10 +94,25 @@ final class Sealed {
 
     /** Makes the head of a new file. A null password: for everybody with Novex Player. Slow on purpose, like {@link #read}: not on the main thread. */
     static Sealed create(String password, long length) throws GeneralSecurityException {
+        if (password == null) return with(appKey, length);
+        byte[] salt = salt();
+        return new Sealed(head(PASSWORD, ROUNDS, salt, length), length, key(password, salt, ROUNDS));
+    }
+
+    /** With a key both sides know: also on the way from phone to phone, see Transfer. */
+    static Sealed with(byte[] master, long length) throws GeneralSecurityException {
+        byte[] salt = salt();
+        return new Sealed(head(FREE, 1, salt, length), length, key(master, salt));
+    }
+
+    private static byte[] salt() {
         byte[] salt = new byte[SALT];
         new SecureRandom().nextBytes(salt);
-        byte[] head = ByteBuffer.allocate(FIXED).put(START).put((byte) (password == null ? FREE : PASSWORD)).putInt(password == null ? 1 : ROUNDS).put(salt).putLong(length).array();
-        return new Sealed(head, length, password == null ? appKey(salt) : key(password, salt, ROUNDS));
+        return salt;
+    }
+
+    private static byte[] head(int kind, int number, byte[] salt, long length) {
+        return ByteBuffer.allocate(FIXED).put(START).put((byte) kind).putInt(number).put(salt).putLong(length).array();
     }
 
     void writeHead(OutputStream out) throws IOException, GeneralSecurityException {
@@ -114,7 +130,9 @@ final class Sealed {
     }
 
     /** The password only counts where one is needed. */
-    static Sealed read(InputStream in, String password) throws IOException {
+    static Sealed read(InputStream in, String password) throws IOException { return read(in, password, appKey); }
+
+    static Sealed read(InputStream in, String password, byte[] master) throws IOException {
         byte[] head = new byte[FIXED], tag = new byte[TAG];
         try {
             fill(in, head);
@@ -129,13 +147,13 @@ final class Sealed {
         int kind = b.get(), number = b.getInt();
         boolean free = kind == FREE;
         if (!free && kind != PASSWORD || free && number != 1) throw new Refused("This video needs a newer version of Novex Player");
-        if (free && appKey == null) throw new Refused("This video needs the official Novex Player");
+        if (free && master == null) throw new Refused("This video needs the official Novex Player");
         if (!free && password == null) throw new Refused("This video needs a password");
         b.get(salt);
         long length = b.getLong();
         if (number < 1 || number > MOST_ROUNDS || length < 0) throw new Refused("This file is damaged or incomplete");
         try {
-            Sealed s = new Sealed(head, length, free ? appKey(salt) : key(password, salt, number));
+            Sealed s = new Sealed(head, length, free ? key(master, salt) : key(password, salt, number));
             s.cipher(Cipher.DECRYPT_MODE, -1).doFinal(tag);
             return s;
         } catch (AEADBadTagException e) {
@@ -154,7 +172,9 @@ final class Sealed {
     }
 
     /** Different for every file ever made, and the same for all copies of it. */
-    String id() {
+    String id() { return id(head); }
+
+    static String id(byte[] head) {
         StringBuilder s = new StringBuilder();
         for (int i = MAGIC + 5; i < MAGIC + 5 + SALT; i++) s.append(String.format("%02x", head[i]));
         return s.toString();
@@ -170,6 +190,53 @@ final class Sealed {
 
     int seal(long block, byte[] in, int n, byte[] out) throws GeneralSecurityException { return cipher(Cipher.ENCRYPT_MODE, block).doFinal(in, 0, n, out); }
 
+    /** The whole file, head and blocks. The bytes of the video that are done go to "done", which says no to stop. */
+    void write(InputStream video, OutputStream out, LongPredicate done) throws IOException, GeneralSecurityException {
+        writeHead(out);
+        byte[] plain = new byte[BLOCK], closed = new byte[BLOCK + TAG];
+        for (long block = 0; block * BLOCK < length; block++) {
+            int want = bytesIn(block);
+            for (int have = 0, n; have < want; have += n) if ((n = video.read(plain, have, want - have)) < 0) throw new IOException("shorter than it said");
+            out.write(closed, 0, seal(block, plain, want, closed));
+            if (!done.test(block * BLOCK + want)) throw new IOException("stopped");
+        }
+        if (video.read() >= 0) throw new IOException("longer than it said"); // still being recorded
+    }
+
+    /** What is inside, from the first byte to the last. "in" stands right behind the head. */
+    InputStream inside(InputStream in) {
+        return new InputStream() {
+            private final byte[] plain = new byte[BLOCK];
+            private long block;
+            private int at, end;
+
+            private boolean more() throws IOException {
+                if (at < end) return true;
+                if (block * BLOCK >= length) return false;
+                byte[] raw = new byte[bytesIn(block) + TAG];
+                fill(in, raw);
+                try {
+                    end = unseal(block++, raw, raw.length, plain);
+                } catch (GeneralSecurityException e) {
+                    throw new IOException("damaged", e);
+                }
+                at = 0;
+                return true;
+            }
+
+            @Override public int read() throws IOException { return more() ? plain[at++] & 255 : -1; }
+
+            @Override public int read(byte[] to, int offset, int n) throws IOException {
+                if (n == 0) return 0;
+                if (!more()) return -1;
+                n = Math.min(n, end - at);
+                System.arraycopy(plain, at, to, offset, n);
+                at += n;
+                return n;
+            }
+        };
+    }
+
     /** Never gives out anything that was changed. */
     int unseal(long block, byte[] in, int n, byte[] out) throws GeneralSecurityException { return cipher(Cipher.DECRYPT_MODE, block).doFinal(in, 0, n, out); }
 
@@ -184,10 +251,10 @@ final class Sealed {
     /** Written the same way by every keyboard, and without the space that comes along when it is copied out of a message. */
     static String tidy(String password) { return Normalizer.normalize(password, Normalizer.Form.NFC).trim(); }
 
-    private static SecretKeySpec appKey(byte[] salt) throws GeneralSecurityException {
-        if (appKey == null) throw new GeneralSecurityException("no key in this build");
+    private static SecretKeySpec key(byte[] master, byte[] salt) throws GeneralSecurityException {
+        if (master == null) throw new GeneralSecurityException("no key in this build");
         Mac m = Mac.getInstance("HmacSHA256");
-        m.init(new SecretKeySpec(appKey, "HmacSHA256"));
+        m.init(new SecretKeySpec(master, "HmacSHA256"));
         return new SecretKeySpec(m.doFinal(salt), "AES");
     }
 
@@ -202,7 +269,7 @@ final class Sealed {
         }
     }
 
-    private static void fill(InputStream in, byte[] to) throws IOException {
+    static void fill(InputStream in, byte[] to) throws IOException {
         for (int at = 0, n; at < to.length; at += n) if ((n = in.read(to, at, to.length - at)) < 0) throw new EOFException();
     }
 }

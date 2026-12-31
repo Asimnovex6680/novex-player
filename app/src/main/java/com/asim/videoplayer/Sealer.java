@@ -39,7 +39,7 @@ final class Sealer {
     private final Video from;
     private final String name; // of the file
     private volatile boolean cancelled;
-    private int percent;
+    private int percent, shown = -1;
 
     private Sealer(Context c, Video from, String name) {
         context = c.getApplicationContext();
@@ -94,7 +94,7 @@ final class Sealer {
                 if (d == null) throw new IOException("not opened");
                 try (InputStream video = new FileInputStream(in.getFileDescriptor()); FileOutputStream file = new FileOutputStream(d.getFileDescriptor())) {
                     OutputStream out = new BufferedOutputStream(file, 1 << 18);
-                    write(sealed, video, out);
+                    sealed.write(video, out, done -> show(done, length));
                     out.flush();
                     file.getFD().sync(); // really on the disk
                 }
@@ -115,25 +115,15 @@ final class Sealer {
         }
     }
 
-    private void write(Sealed sealed, InputStream video, OutputStream out) throws IOException, GeneralSecurityException {
-        sealed.writeHead(out);
-        byte[] plain = new byte[Sealed.BLOCK], closed = new byte[Sealed.BLOCK + Sealed.TAG];
-        int shown = -1;
-        for (long block = 0; block * Sealed.BLOCK < sealed.length; block++) {
-            int want = sealed.bytesIn(block);
-            for (int have = 0, n; have < want; have += n) if ((n = video.read(plain, have, want - have)) < 0) throw new IOException("shorter than it said");
-            out.write(closed, 0, sealed.seal(block, plain, want, closed));
-            if (cancelled) throw new IOException("stopped");
-            int part = (int) ((block + 1) * Sealed.BLOCK * 100 / Math.max(sealed.length, Sealed.BLOCK));
-            if (part == shown) continue;
-            int now = shown = Math.min(99, part);
-            main.post(() -> {
-                percent = now;
-                if (listener != null) listener.progress(now);
-                SaveService.show("Making Novex-only video... " + now + "%");
-            });
-        }
-        if (video.read() >= 0) throw new IOException("longer than it said"); // still being recorded
+    private boolean show(long done, long length) {
+        int now = (int) Math.min(99, done * 100 / length);
+        if (now != shown) main.post(() -> {
+            percent = now;
+            if (listener != null) listener.progress(now);
+            SaveService.show("Making Novex-only video... " + now + "%");
+        });
+        shown = now;
+        return !cancelled;
     }
 
     private void over(Uri file, String why) {

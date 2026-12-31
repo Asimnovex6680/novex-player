@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.8
+
+New
+- Send videos to Novex Player on a phone nearby, without internet (Android 10 and newer). Menu of a video, or "Share" with several selected > "Send to Novex on a phone nearby";
+  the other phone scans the QR code under 3-dot menu > "Receive from Novex nearby". Everything on the way is encrypted with a key from the QR code.
+  - Ordinary videos arrive as they are, in Movies/Novex Player. Novex-only ones arrive in "Novex videos".
+  - The sender makes a small Wi-Fi of its own. Where a phone does not allow that, both phones can be in the same Wi-Fi.
+  - New permissions, asked for only then: camera (for the QR code), and nearby devices, or the location before Android 13, because Android wants it for a Wi-Fi of one's own.
+
 ## 3.7
 
 New

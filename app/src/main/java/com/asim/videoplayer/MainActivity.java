@@ -43,6 +43,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -196,7 +197,20 @@ public class MainActivity extends AppCompatActivity {
             else for (Video x : shown) selected.add(x.uri);
             show(false);
         });
-        shareBtn.setOnClickListener(v -> share(new ArrayList<>(selected)));
+        shareBtn.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT < 29) {
+                share(new ArrayList<>(selected));
+                return;
+            }
+            List<Runnable> acts = new ArrayList<>();
+            acts.add(() -> share(new ArrayList<>(selected)));
+            acts.add(() -> {
+                List<Video> which = new ArrayList<>(all);
+                which.removeIf(x -> !selected.contains(x.uri));
+                sendNearby(which);
+            });
+            choose("Share", Arrays.asList("With another app", SEND), acts);
+        });
         deleteBtn.setOnClickListener(v -> delete(new ArrayList<>(selected)));
         searchBtn.setOnClickListener(v -> toggleSearch());
         viewBtn.setOnClickListener(v -> {
@@ -537,6 +551,7 @@ public class MainActivity extends AppCompatActivity {
         o.section("Open");
         o.row(R.drawable.op_file, "Open file", null, this::pick);
         o.row(R.drawable.op_link, "Network stream", "Play a video from a link", null, this::streams);
+        if (Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_camera, "Receive from Novex nearby", "Videos from another phone, without internet", null, () -> startActivity(new Intent(this, ReceiveActivity.class)));
         o.section("View");
         o.toggle(R.drawable.op_grid, "Grid view", "Large pictures side by side", store.is("grid", false), on -> {
             store.set("grid", on);
@@ -800,6 +815,10 @@ public class MainActivity extends AppCompatActivity {
             if (novex) shareNovex(v);
             else share(new ArrayList<>(Collections.singletonList(v.uri)));
         });
+        if (Build.VERSION.SDK_INT >= 29) {
+            names.add(SEND);
+            acts.add(() -> sendNearby(Collections.singletonList(v)));
+        }
         if (!novex) {
             names.add("Select several");
             acts.add(() -> toggle(v.uri));
@@ -863,6 +882,20 @@ public class MainActivity extends AppCompatActivity {
             work.accept(new Novex(this));
             handler.post(this::load);
         });
+    }
+
+    private static final String SEND = "Send to Novex on a phone nearby";
+
+    @RequiresApi(29)
+    private void sendNearby(List<Video> which) {
+        if (which.isEmpty() || which.size() > MANY) {
+            if (!which.isEmpty()) toast("No more than " + MANY + " at once");
+            return;
+        }
+        SendActivity.videos = which;
+        selected.clear();
+        show(false);
+        startActivity(new Intent(this, SendActivity.class));
     }
 
     private void shareNovex(Video v) { shareNovex(new Novex(this).shared(v), v.name); }
