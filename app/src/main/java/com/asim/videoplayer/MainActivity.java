@@ -80,6 +80,7 @@ public class MainActivity extends AppCompatActivity {
     private Runnable afterWriteAllowed;
     private int access = -1; // what the last load was allowed to see
     private final Set<Uri> selected = new LinkedHashSet<>(); // not empty = choosing several videos
+    private boolean sending; // choosing what to send to another phone: folders can still be opened
     private GridLayoutManager columns;
     private Map<String, List<String>> playlists;
     private final Map<Long, Map<String, Integer>> inPlaylists = new LinkedHashMap<>(); // folder number: video and its place
@@ -88,7 +89,7 @@ public class MainActivity extends AppCompatActivity {
     private RecyclerView list;
     private EditText search;
     private TextView title, emptyText;
-    private View empty, allowBtn, upBtn, lastBtn, searchBtn, sortBtn, menuBtn, allBtn, listBtn, shareBtn, hideBtn, deleteBtn;
+    private View tabs, foldersTab, videosTab, empty, allowBtn, upBtn, lastBtn, searchBtn, sortBtn, menuBtn, allBtn, shareBtn, deleteBtn, moreBtn, bottom, sendBtn, receiveBtn;
     private ImageButton viewBtn;
     private Panel panel;
 
@@ -144,6 +145,10 @@ public class MainActivity extends AppCompatActivity {
                 else videoMenu(row.video);
             }
             @Override public void hold(Row row) {
+                if (sending) {
+                    openRow(row);
+                    return;
+                }
                 if (!row.isFolder() && row.video.folderId == Library.NOVEX) { // cannot be chosen together with others: most actions are different
                     if (selected.isEmpty()) videoMenu(row.video);
                 } else if (!row.isFolder()) toggle(row.video.uri);
@@ -182,15 +187,13 @@ public class MainActivity extends AppCompatActivity {
         sortBtn = findViewById(R.id.sortBtn);
         menuBtn = findViewById(R.id.menuBtn);
         allBtn = findViewById(R.id.allBtn);
-        listBtn = findViewById(R.id.listBtn);
-        listBtn.setOnClickListener(v -> addToPlaylist(new ArrayList<>(selected)));
         shareBtn = findViewById(R.id.shareBtn);
-        hideBtn = findViewById(R.id.hideBtn);
-        hideBtn.setOnClickListener(v -> makePrivate(new ArrayList<>(selected)));
         deleteBtn = findViewById(R.id.deleteBtn);
+        moreBtn = findViewById(R.id.moreBtn);
+        moreBtn.setOnClickListener(v -> selectionMenu());
         allBtn.setOnClickListener(v -> {
             List<Video> shown = visible();
-            shown.removeIf(x -> x.folderId == Library.NOVEX);
+            if (!sending) shown.removeIf(x -> x.folderId == Library.NOVEX);
             boolean every = true;
             for (Video x : shown) every &= selected.contains(x.uri);
             if (every) selected.clear();
@@ -205,20 +208,35 @@ public class MainActivity extends AppCompatActivity {
             List<Runnable> acts = new ArrayList<>();
             acts.add(() -> share(new ArrayList<>(selected)));
             acts.add(() -> {
-                List<Video> which = new ArrayList<>(all);
-                which.removeIf(x -> !selected.contains(x.uri));
-                sendNearby(which);
+                sendNearby(chosen());
             });
             choose("Share", Arrays.asList("With another app", SEND), acts);
         });
         deleteBtn.setOnClickListener(v -> delete(new ArrayList<>(selected)));
         searchBtn.setOnClickListener(v -> toggleSearch());
         viewBtn.setOnClickListener(v -> {
-            store.prefs.edit().putBoolean("folders", !folders()).apply();
-            openFolder = null;
-            folderListPlace = null;
-            show(true);
+            store.set("grid", !store.is("grid", false));
+            applyGrid();
         });
+        tabs = findViewById(R.id.tabs);
+        foldersTab = findViewById(R.id.foldersTab);
+        videosTab = findViewById(R.id.videosTab);
+        foldersTab.setOnClickListener(v -> asFolders(true));
+        videosTab.setOnClickListener(v -> asFolders(false));
+        bottom = findViewById(R.id.bottom);
+        sendBtn = findViewById(R.id.sendBtn);
+        receiveBtn = findViewById(R.id.receiveBtn);
+        if (Build.VERSION.SDK_INT >= 29) {
+            sendBtn.setOnClickListener(v -> {
+                if (sending) sendNearby(chosen());
+                else if (all.isEmpty()) toast("There are no videos to send");
+                else {
+                    sending = true;
+                    show(false);
+                }
+            });
+            receiveBtn.setOnClickListener(v -> startActivity(new Intent(this, ReceiveActivity.class)));
+        }
         sortBtn.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Sort by")
                 .setSingleChoiceItems(Library.SORTS, store.prefs.getInt("sort", 0), (d, i) -> {
                     store.prefs.edit().putInt("sort", i).apply();
@@ -249,6 +267,8 @@ public class MainActivity extends AppCompatActivity {
         if (Build.VERSION.SDK_INT >= 29) {
             Sealer.listener = sealing;
             if (Sealer.busy()) showWork(); // this screen was made anew meanwhile
+            Copier.listener = copies;
+            if (Copier.busy()) showCopying();
         }
         // may have been changed in the player or in the settings
         adapter.hideTimes(store.hideTimes());
@@ -285,7 +305,9 @@ public class MainActivity extends AppCompatActivity {
         if (panel != null) panel.dismiss();
         if (Novex.changed == cameIn) Novex.changed = null;
         if (Build.VERSION.SDK_INT >= 29 && Sealer.listener == sealing) Sealer.listener = null;
+        if (Build.VERSION.SDK_INT >= 29 && Copier.listener == copies) Copier.listener = null;
         if (working != null) working.dismiss();
+        if (copying != null) copying.dismiss();
         getContentResolver().unregisterContentObserver(observer);
         handler.removeCallbacksAndMessages(null);
         io.shutdownNow();
@@ -311,6 +333,7 @@ public class MainActivity extends AppCompatActivity {
     private void applyGrid() {
         boolean on = store.prefs.getBoolean("grid", false);
         thumbs.setBig(on);
+        viewBtn.setImageResource(on ? R.drawable.ic_list : R.drawable.ic_grid);
         columns.setSpanCount(on ? Math.max(2, getResources().getConfiguration().screenWidthDp / 180) : 1);
         if (on == adapter.grid && list.getAdapter() != null) return;
         adapter.grid = on;
@@ -330,6 +353,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean folders() { return store.prefs.getBoolean("folders", true); }
+
+    private void asFolders(boolean on) {
+        store.set("folders", on);
+        folderListPlace = null;
+        show(true);
+    }
 
     private String query() {
         return search.getVisibility() == View.VISIBLE ? search.getText().toString().trim().toLowerCase(Locale.ROOT) : "";
@@ -385,16 +414,15 @@ public class MainActivity extends AppCompatActivity {
 
     /** One of our own folders, on top of the real ones. */
     private void addMadeUp(List<Row> rows, long id, String name) {
-        Video first = null;
-        int count = 0;
+        List<Video> in = new ArrayList<>();
         long bytes = 0;
         for (Video v : all) {
             if (!in(id, v)) continue;
-            first = v;
-            count++;
+            in.add(v);
             bytes += v.size;
         }
-        if (first != null) rows.add(new Row(new Video(first.uri, name, id, name, 0, 0, 0, 0, 0), count, bytes, 0, 0, false, false, false));
+        if (id == Library.UNFINISHED) in.sort((a, b) -> Long.compare(store.playedAt(b.uri), store.playedAt(a.uri))); // the last one is the first picture
+        if (!in.isEmpty()) rows.add(new Row(new Video(in.get(0).uri, name, id, name, 0, 0, 0, 0, 0), in, bytes, 0));
     }
 
     private void show(boolean toTop) {
@@ -405,7 +433,7 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean asFolders = folders() && openFolder == null && query().isEmpty();
         List<Row> rows = new ArrayList<>(), own = new ArrayList<>();
-        if (openFolder == null && query().isEmpty() && selected.isEmpty()) {
+        if (openFolder == null && query().isEmpty() && (selected.isEmpty() || sending)) {
             addMadeUp(own, Library.NOVEX, Novex.TITLE);
             if (store.is("unfinished", true)) addMadeUp(own, Library.UNFINISHED, "Continue watching");
             addMadeUp(own, Library.FAVOURITES, "Favorites");
@@ -422,14 +450,14 @@ public class MainActivity extends AppCompatActivity {
                     bytes += v.size;
                     if (store.watched(v.uri) < 0 && store.history()) fresh++; // without a history every video would be new for ever
                 }
-                rows.add(new Row(g.get(0), g.size(), bytes, 0, fresh, false, false, false));
+                rows.add(new Row(g.get(0), g, bytes, fresh));
             }
             // The other orders already come out right: by the first video of each folder.
             int sort = store.prefs.getInt("sort", 0);
             if (sort == Library.BY_NAME) rows.sort((a, b) -> Util.compareNames(a.video.folder, b.video.folder));
             if (sort == Library.BY_SIZE) rows.sort((a, b) -> Long.compare(b.bytes, a.bytes));
         } else {
-            for (Video v : videos) rows.add(new Row(v, 0, v.size, Math.max(store.history() ? -1 : 0, store.watched(v.uri)), 0, selected.contains(v.uri), !selected.isEmpty(),
+            for (Video v : videos) rows.add(new Row(v, 0, v.size, Math.max(store.history() ? -1 : 0, store.watched(v.uri)), 0, selected.contains(v.uri), sending || !selected.isEmpty(),
                     store.favourite(v.uri.toString())));
         }
         rows.addAll(0, own);
@@ -438,18 +466,20 @@ public class MainActivity extends AppCompatActivity {
         adapter.submitList(rows, place != null ? () -> list.getLayoutManager().onRestoreInstanceState(place)
                 : toTop ? () -> list.scrollToPosition(0) : null);
 
-        boolean selecting = !selected.isEmpty();
-        title.setText(selecting ? selected.size() + (getResources().getConfiguration().screenWidthDp < 400 ? "" : " selected") // or the buttons cut it off
+        boolean selecting = sending || !selected.isEmpty();
+        title.setText(sending && selected.isEmpty() ? "Choose videos to send" : selecting ? selected.size() + " selected"
                 : openFolder == null ? "Novex Player" : openFolderName);
         upBtn.setVisibility(openFolder == null && !selecting ? View.GONE : View.VISIBLE);
         for (View v : new View[] {searchBtn, viewBtn, sortBtn, menuBtn}) v.setVisibility(selecting ? View.GONE : View.VISIBLE);
         if (openFolder != null && (openFolder == Library.UNFINISHED || Library.isPlaylist(openFolder))) sortBtn.setVisibility(View.GONE); // these have their own order
-        allBtn.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        listBtn.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        shareBtn.setVisibility(selecting ? View.VISIBLE : View.GONE);
-        hideBtn.setVisibility(selecting && Build.VERSION.SDK_INT >= 30 ? View.VISIBLE : View.GONE);
-        deleteBtn.setVisibility(selecting && Build.VERSION.SDK_INT >= 30 ? View.VISIBLE : View.GONE);
-        viewBtn.setImageResource(folders() ? R.drawable.ic_list : R.drawable.ic_folder);
+        allBtn.setVisibility(selecting && !(sending && asFolders) ? View.VISIBLE : View.GONE);
+        moreBtn.setVisibility(selecting && !sending ? View.VISIBLE : View.GONE);
+        shareBtn.setVisibility(selecting && !sending ? View.VISIBLE : View.GONE);
+        deleteBtn.setVisibility(selecting && !sending && Build.VERSION.SDK_INT >= 30 ? View.VISIBLE : View.GONE);
+        tabs.setVisibility(openFolder == null && (!selecting || sending) && query().isEmpty() && !videos.isEmpty() ? View.VISIBLE : View.GONE);
+        foldersTab.setSelected(folders());
+        videosTab.setSelected(!folders());
+        adapter.showSizes(store.prefs.getInt("sort", 0) == Library.BY_SIZE);
         back.setEnabled(selecting || openFolder != null || search.getVisibility() == View.VISIBLE);
         boolean ok = allowed();
         empty.setVisibility(rows.isEmpty() && (loaded || !ok) ? View.VISIBLE : View.GONE);
@@ -458,6 +488,16 @@ public class MainActivity extends AppCompatActivity {
                 : !query().isEmpty() ? "No video with this name"
                 : found.isEmpty() ? "No videos found on this phone" : "All folders are hidden. Show them again in Settings > Library");
         lastBtn.setVisibility(selecting || last() == null ? View.GONE : View.VISIBLE);
+        boolean nearby = Build.VERSION.SDK_INT >= 29;
+        sendBtn.setVisibility(nearby ? View.VISIBLE : View.GONE);
+        receiveBtn.setVisibility(nearby && !sending ? View.VISIBLE : View.GONE);
+        int n = selected.size();
+        ((TextView) findViewById(R.id.sendBtnText)).setText(!sending || n == 0 ? "Send" : n == 1 ? "Send 1 video" : "Send " + n + " videos");
+        sendBtn.setSelected(sending);
+        sendBtn.setEnabled(!sending || n > 0);
+        sendBtn.setAlpha(sendBtn.isEnabled() ? 1 : 0.5f);
+        bottom.setVisibility(sending || !selecting && search.getVisibility() != View.VISIBLE && (nearby || last() != null) ? View.VISIBLE : View.GONE);
+        adapter.setSending(sending);
     }
 
     private void toggle(Uri uri) {
@@ -466,7 +506,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void goUp() {
-        if (!selected.isEmpty()) {
+        if (sending && openFolder != null) { // the chosen ones stay chosen, others may come from another folder
+            openFolder = null;
+            show(true);
+        } else if (sending || !selected.isEmpty()) {
+            sending = false;
             selected.clear();
             show(false);
         } else if (search.getVisibility() == View.VISIBLE) {
@@ -492,8 +536,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openRow(Row row) {
-        if (!selected.isEmpty() && row.video.folderId == Library.NOVEX) return;
-        if (!selected.isEmpty() && !row.isFolder()) {
+        if (!sending && !selected.isEmpty() && row.video.folderId == Library.NOVEX) return;
+        if ((sending || !selected.isEmpty()) && !row.isFolder()) {
             toggle(row.video.uri);
         } else if (row.isFolder()) {
             folderListPlace = list.getLayoutManager().onSaveInstanceState();
@@ -551,12 +595,8 @@ public class MainActivity extends AppCompatActivity {
         o.section("Open");
         o.row(R.drawable.op_file, "Open file", null, this::pick);
         o.row(R.drawable.op_link, "Network stream", "Play a video from a link", null, this::streams);
-        if (Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_camera, "Receive from Novex nearby", "Videos from another phone, without internet", null, () -> startActivity(new Intent(this, ReceiveActivity.class)));
+        if (Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_receive, "Receive from Novex nearby", "Videos from another phone, without internet", null, () -> startActivity(new Intent(this, ReceiveActivity.class)));
         o.section("View");
-        o.toggle(R.drawable.op_grid, "Grid view", "Large pictures side by side", store.is("grid", false), on -> {
-            store.set("grid", on);
-            applyGrid();
-        });
         o.toggle(R.drawable.op_timer, "Duration", "Video lengths, also in the player", !store.hideTimes(), on -> {
             store.setHideTimes(!on);
             adapter.hideTimes(!on);
@@ -772,87 +812,195 @@ public class MainActivity extends AppCompatActivity {
             choose(v.folder, names, acts);
             return;
         }
-        choose(v.folder, Collections.singletonList("Hide this folder"), Collections.singletonList(() -> {
+        Panel p = panel = new Panel(this, v.folder, false);
+        String place = v.folderId == Library.NOVEX ? "Novex-only videos made here or opened from other apps" : Library.places.get(v.folderId);
+        if (place != null) p.rows.row(R.drawable.op_info, v.folderId == Library.NOVEX ? "What is in here" : "Location", place.replace("/", " / "), null, () -> {});
+        List<Video> in = new ArrayList<>(all);
+        in.removeIf(x -> x.folderId != v.folderId);
+        if (v.folderId != Library.NOVEX) copyAndMove(p.rows, in, "Copy all to another folder", "Move all to another folder");
+        p.rows.row(R.drawable.op_hidden, "Hide this folder", "Only in this app. Nothing is deleted", null, () -> {
             store.hideFolder(v.folderId, v.folder);
             withoutHidden();
             show(false);
             toast("Hidden in this app only. Show it again in Settings > Library");
-        }));
+        });
+        p.show();
     }
 
     private void videoMenu(Video v) {
-        List<String> names = new ArrayList<>();
-        List<Runnable> acts = new ArrayList<>();
-        boolean liked = store.favourite(v.uri.toString());
-        names.add(liked ? "Remove from favorites" : "Add to favorites");
-        acts.add(() -> {
+        boolean novex = v.folderId == Library.NOVEX, liked = store.favourite(v.uri.toString());
+        Panel p = panel = new Panel(this, v.name, false);
+        Options o = p.rows;
+        o.section("Share");
+        o.row(R.drawable.ic_share, "Share", "With WhatsApp or another app", null, () -> {
+            if (novex) shareNovex(v);
+            else share(new ArrayList<>(Collections.singletonList(v.uri)));
+        });
+        if (Build.VERSION.SDK_INT >= 29) {
+            o.row(R.drawable.op_send, SEND, "Without internet, with a QR code", null, () -> sendNearby(Collections.singletonList(v)));
+            if (!novex) o.row(R.drawable.op_lock, "Make a Novex-only copy", "Other players cannot open it", null, () -> askSeal(v));
+        }
+        o.section("Organize");
+        o.row(R.drawable.op_star, liked ? "Remove from favorites" : "Add to favorites", null, () -> {
             store.setFavourite(v.uri.toString(), !liked);
             show(false);
         });
         String list = openFolder != null && inPlaylists.containsKey(openFolder) ? openFolderName : null;
         if (list != null) {
             List<Video> seen = visible();
-            if (seen.indexOf(v) > 0) {
-                names.add("Move up in playlist");
-                acts.add(() -> move(list, v, -1));
-            }
-            if (seen.indexOf(v) < seen.size() - 1) {
-                names.add("Move down in playlist");
-                acts.add(() -> move(list, v, 1));
-            }
-            names.add("Remove from this playlist");
-            acts.add(() -> {
+            if (seen.indexOf(v) > 0) o.row(R.drawable.op_sort, "Move up in playlist", null, () -> move(list, v, -1));
+            if (seen.indexOf(v) < seen.size() - 1) o.row(R.drawable.op_sort, "Move down in playlist", null, () -> move(list, v, 1));
+            o.row(R.drawable.op_close, "Remove from this playlist", null, () -> {
                 playlists.get(list).remove(v.uri.toString());
                 if (playlists.get(list).isEmpty()) playlists.remove(list); // an empty one is not shown, so nobody could remove it
                 savePlaylists();
             });
         }
-        names.add("Add to playlist");
-        acts.add(() -> addToPlaylist(Collections.singletonList(v.uri)));
-        boolean novex = v.folderId == Library.NOVEX;
-        names.add("Share");
-        acts.add(() -> {
-            if (novex) shareNovex(v);
-            else share(new ArrayList<>(Collections.singletonList(v.uri)));
-        });
-        if (Build.VERSION.SDK_INT >= 29) {
-            names.add(SEND);
-            acts.add(() -> sendNearby(Collections.singletonList(v)));
+        o.row(R.drawable.op_playlist, "Add to playlist", null, () -> addToPlaylist(Collections.singletonList(v.uri)));
+        if (!novex) copyAndMove(o, Collections.singletonList(v), "Copy to folder", "Move to folder");
+        if (!novex && Build.VERSION.SDK_INT >= 30) { // before Android 11 there is no system dialog that allows this safely
+            o.row(R.drawable.op_privacy, "Move to private folder", "Behind a PIN", null, () -> makePrivate(new ArrayList<>(Collections.singletonList(v.uri))));
         }
-        if (!novex) {
-            names.add("Select several");
-            acts.add(() -> toggle(v.uri));
-        }
-        names.add("Details");
-        acts.add(() -> new AlertDialog.Builder(this).setTitle(v.name).setMessage("Folder: " + v.folder
+        if (!novex) o.row(R.drawable.ic_all, "Select several", null, () -> toggle(v.uri));
+        o.section("File");
+        String place = novex ? null : Library.places.get(v.folderId);
+        o.row(R.drawable.op_info, "Details", null, () -> new AlertDialog.Builder(this).setTitle(v.name).setMessage("Folder: " + (place == null ? v.folder : place.replace("/", " / "))
                 + "\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
                 + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null).show());
         if (novex) {
-            names.add("Rename");
-            acts.add(() -> ask("Rename", "New name", v.name, InputType.TYPE_CLASS_TEXT, s -> {
+            o.row(R.drawable.op_edit, "Rename", null, () -> ask("Rename", "New name", v.name, InputType.TYPE_CLASS_TEXT, s -> {
                 if (!s.isEmpty()) novex(n -> n.rename(v, s));
             }));
-            names.add("Delete");
-            acts.add(() -> new AlertDialog.Builder(this).setTitle("Delete \"" + v.name + "\"?").setMessage("This Novex-only video is deleted forever. The recycle bin does not get it.")
+            o.row(R.drawable.op_delete, "Delete", null, () -> new AlertDialog.Builder(this).setTitle("Delete \"" + v.name + "\"?")
+                    .setMessage("This Novex-only video is deleted forever. The recycle bin does not get it.")
                     .setPositiveButton("Delete", (d, w) -> novex(n -> {
                         if (!n.delete(v)) handler.post(() -> toast("The video could not be deleted"));
                     })).setNegativeButton("Cancel", null).show());
-            choose(v.name, names, acts);
+        } else if (Build.VERSION.SDK_INT >= 30) {
+            o.row(R.drawable.op_edit, "Rename", null, () -> rename(v));
+            o.row(R.drawable.op_delete, "Delete", null, () -> delete(Collections.singletonList(v.uri)));
+        }
+        p.show();
+    }
+
+    private List<Video> chosen() {
+        List<Video> out = new ArrayList<>(all);
+        out.removeIf(x -> !selected.contains(x.uri));
+        return out;
+    }
+
+    private void selectionMenu() {
+        Panel p = panel = new Panel(this, selected.size() + " selected", false);
+        ArrayList<Uri> uris = new ArrayList<>(selected);
+        copyAndMove(p.rows, chosen(), "Copy to folder", "Move to folder");
+        p.rows.row(R.drawable.op_playlist, "Add to playlist", null, () -> addToPlaylist(uris));
+        if (Build.VERSION.SDK_INT >= 30) p.rows.row(R.drawable.op_privacy, "Move to private folder", "Behind a PIN", null, () -> makePrivate(uris));
+        p.show();
+    }
+
+    // ---------------------------------------------------------------- copy and move
+
+    private AlertDialog copying;
+    private final Copier.Listener copies = new Copier.Listener() {
+        @Override public void progress(int percent) { if (copying != null) copying.setMessage(percent + "%"); }
+        @Override public void over(String message) {
+            if (copying != null) copying.dismiss();
+            copying = null;
+            load();
+        }
+    };
+
+    private void copyAndMove(Options o, List<Video> which, String copy, String move) {
+        if (Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_copy, copy, null, () -> askFolder(which, true));
+        if (Build.VERSION.SDK_INT >= 30) o.row(R.drawable.op_move, move, null, () -> askFolder(which, false));
+    }
+
+    /** Only the folders where Android lets an app put videos. */
+    @RequiresApi(29)
+    private void askFolder(List<Video> which, boolean copy) {
+        if (which.isEmpty()) return;
+        if (which.size() > MANY) {
+            toast("No more than " + MANY + " at once");
             return;
         }
-        if (Build.VERSION.SDK_INT >= 29) {
-            names.add("Make a Novex-only copy");
-            acts.add(() -> askSeal(v));
+        if (copy && (Copier.busy() || Sealer.busy() || Saver.busy())) {
+            toast("Something else is being saved. Please wait");
+            return;
         }
-        if (Build.VERSION.SDK_INT >= 30) { // before Android 11 there is no system dialog that allows this safely
-            names.add("Move to private folder");
-            acts.add(() -> makePrivate(new ArrayList<>(Collections.singletonList(v.uri))));
-            names.add("Rename");
-            acts.add(() -> rename(v));
-            names.add("Delete");
-            acts.add(() -> delete(Collections.singletonList(v.uri)));
+        Set<Long> from = new HashSet<>();
+        for (Video v : which) {
+            from.add(v.folderId);
+            String place = Library.places.get(v.folderId);
+            if (!copy && place != null && place.startsWith("SD card")) {
+                toast("Videos on the SD card can be copied, not moved");
+                return;
+            }
         }
-        choose(v.name, names, acts);
+        Map<Long, String> names = new HashMap<>();
+        for (Video v : all) if (from.size() > 1 || !from.contains(v.folderId)) names.put(v.folderId, v.folder);
+        List<Long> ids = new ArrayList<>(names.keySet());
+        ids.removeIf(id -> Library.target(Library.places.get(id), copy) == null);
+        ids.sort((a, b) -> Util.compareNames(names.get(a), names.get(b)));
+        Panel p = panel = new Panel(this, copy ? "Copy to" : "Move to", false);
+        java.util.function.Consumer<String> go = to -> {
+            if (copy) copyTo(which, to);
+            else moveTo(which, to);
+        };
+        p.rows.row(R.drawable.op_add, "New folder", "In Movies", null, () -> ask("New folder", "Name", "", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES, s -> {
+            String name = s.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replaceAll("^[. ]+|[. ]+$", ""); // a dot in front would hide it
+            if (name.isEmpty() || name.length() > 60) toast("Please type a short name");
+            else go.accept("Movies/" + name);
+        }));
+        for (long id : ids) {
+            String place = Library.places.get(id);
+            p.rows.row(R.drawable.op_folder, names.get(id), place.replace("/", " / "), null, () -> go.accept(Library.target(place, copy)));
+        }
+        p.show();
+    }
+
+    @RequiresApi(29)
+    private void copyTo(List<Video> which, String folder) {
+        Copier.start(this, which, folder);
+        selected.clear();
+        show(false);
+        if (Copier.busy()) showCopying();
+    }
+
+    /** "Hide" only takes the window away: the copying goes on. */
+    @RequiresApi(29)
+    private void showCopying() {
+        if (copying != null && copying.isShowing()) return;
+        copying = new AlertDialog.Builder(this).setTitle("Copying").setMessage(Copier.percent() + "%")
+                .setPositiveButton("Hide", null).setNegativeButton("Stop", (d, w) -> Copier.cancel()).setCancelable(false).show();
+    }
+
+    /** The files stay the same ones for Android, so favorites, playlists and places are kept. */
+    private void moveTo(List<Video> which, String folder) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        List<Uri> uris = new ArrayList<>();
+        for (Video v : which) uris.add(v.uri);
+        askWrite(MediaStore.createWriteRequest(getContentResolver(), uris), () -> {
+            selected.clear();
+            show(false);
+            io.execute(() -> {
+                ContentValues c = new ContentValues();
+                c.put(MediaStore.Video.Media.RELATIVE_PATH, folder);
+                int good = 0;
+                for (Uri u : uris) {
+                    try {
+                        good += getContentResolver().update(u, c, null, null) > 0 ? 1 : 0;
+                    } catch (RuntimeException e) {
+                        // the others may still work
+                    }
+                }
+                String text = (good == uris.size() ? good == 1 ? "1 video" : good + " videos" : good + " of " + uris.size()) + " moved to " + folder
+                        + (good == uris.size() ? "" : ". Try to copy the others");
+                handler.post(() -> {
+                    toast(text);
+                    load();
+                });
+            });
+        });
     }
 
     private void share(ArrayList<Uri> uris) {
@@ -893,6 +1041,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         SendActivity.videos = which;
+        sending = false;
         selected.clear();
         show(false);
         startActivity(new Intent(this, SendActivity.class));
@@ -914,7 +1063,7 @@ public class MainActivity extends AppCompatActivity {
             showWork(); // it was hidden
             return;
         }
-        if (Saver.busy()) {
+        if (Saver.busy() || Copier.busy()) {
             toast("Something else is being saved. Please wait");
             return;
         }

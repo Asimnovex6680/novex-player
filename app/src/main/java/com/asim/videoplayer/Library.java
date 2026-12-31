@@ -4,13 +4,19 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /** Reads every video on the phone from MediaStore. Call off the main thread. */
 final class Library {
@@ -41,7 +47,76 @@ final class Library {
 
     private Library() {}
 
-    static List<Video> load(ContentResolver cr) { return read(cr, MediaStore.Video.Media.DATE_ADDED, null); }
+    /** Number of a folder: where it is on the phone, like "Phone/Movies/Novex Player". For people, not for opening files. */
+    static Map<Long, String> places = Collections.emptyMap();
+
+    static List<Video> load(ContentResolver cr) {
+        places = places(cr);
+        return tellApart(read(cr, MediaStore.Video.Media.DATE_ADDED, null), places);
+    }
+
+    @SuppressWarnings("deprecation")
+    private static Map<Long, String> places(ContentResolver cr) {
+        boolean paths = Build.VERSION.SDK_INT >= 29;
+        String[] cols = paths ? new String[] {MediaStore.Video.Media.BUCKET_ID, MediaStore.Video.Media.RELATIVE_PATH, MediaStore.Video.Media.VOLUME_NAME}
+                : new String[] {MediaStore.Video.Media.BUCKET_ID, MediaStore.Video.Media.DATA};
+        Map<Long, String> out = new HashMap<>();
+        try (Cursor c = cr.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cols, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                if (out.containsKey(c.getLong(0)) || c.getString(1) == null) continue;
+                out.put(c.getLong(0), paths ? place(c.getString(1), MediaStore.VOLUME_EXTERNAL_PRIMARY.equals(c.getString(2))) : place(c.getString(1)));
+            }
+        } catch (RuntimeException e) {
+            // then the folders have only their names
+        }
+        return out;
+    }
+
+    /** What Android calls the folder when an app may put videos there, or else null. */
+    static String target(String place, boolean copy) {
+        if (place == null || !place.startsWith("Phone/")) return null;
+        String path = place.substring(6), top = path.split("/")[0];
+        return top.equals("Movies") || top.equals("DCIM") || Build.VERSION.SDK_INT >= 30 && top.equals("Pictures") || copy && top.equals("Download") ? path : null;
+    }
+
+    static String place(String relative, boolean phone) { return ((phone ? "Phone/" : "SD card/") + relative).replaceAll("/+$", ""); }
+
+    /** Before Android 10: from the path of a video. */
+    static String place(String file) {
+        String dir = file.substring(0, Math.max(0, file.lastIndexOf('/')));
+        return dir.startsWith("/storage/emulated/") ? dir.replaceFirst("/storage/emulated/\\d+", "Phone") : dir.replaceFirst("/storage/[^/]+", "SD card");
+    }
+
+    /** Two folders may have the same name. Then it says where they are: "Novex Player (Movies)" and "Novex Player (Download)". */
+    static List<Video> tellApart(List<Video> videos, Map<Long, String> places) {
+        Map<String, Set<Long>> same = new HashMap<>();
+        for (Video v : videos) same.computeIfAbsent(v.folder.toLowerCase(Locale.ROOT), k -> new HashSet<>()).add(v.folderId);
+        Map<Long, String> marks = new HashMap<>();
+        for (Set<Long> ids : same.values()) {
+            if (ids.size() < 2 || !places.keySet().containsAll(ids)) continue;
+            for (int how = 0; how < 3; how++) { // as short as possible
+                Map<Long, String> now = new HashMap<>();
+                for (long id : ids) now.put(id, mark(places.get(id), how));
+                if (how < 2 && new HashSet<>(now.values()).size() < ids.size()) continue;
+                marks.putAll(now);
+                break;
+            }
+        }
+        if (marks.isEmpty()) return videos;
+        List<Video> out = new ArrayList<>();
+        for (Video v : videos) {
+            String mark = marks.get(v.folderId);
+            out.add(mark == null ? v : new Video(v.uri, v.name, v.folderId, v.folder + " (" + mark + ")", v.duration, v.size, v.date, v.width, v.height));
+        }
+        return out;
+    }
+
+    /** The folder around it, only the phone or the card, or everything. */
+    private static String mark(String place, int how) {
+        int end = place.lastIndexOf('/');
+        String around = end < 0 ? place : place.substring(0, end);
+        return how == 0 ? around.substring(around.lastIndexOf('/') + 1) : how == 1 ? place.substring(0, Math.max(place.indexOf('/'), 0)) : around;
+    }
 
     /** What is in Android's recycle bin, the next one to go first. Here date is the day it is deleted for good. */
     @RequiresApi(30)

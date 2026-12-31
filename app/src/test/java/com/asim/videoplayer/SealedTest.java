@@ -358,6 +358,45 @@ public class SealedTest {
         }
     }
 
+    @Test public void copiesIntoAnotherFolder() throws Exception {
+        Media.video = new File(context.getFilesDir(), "video");
+        Media.made = file;
+        byte[] film = new byte[700_001];
+        new java.util.Random(5).nextBytes(film);
+        Files.write(Media.video.toPath(), film);
+        Robolectric.setupContentProvider(Media.class, "media");
+        Video v = new Video(Uri.parse("content://media/external/video/media/1"), "My film.mp4", 1, "Camera", 1, film.length, 1, 1, 1);
+        String[] said = {""};
+        Copier.listener = new Copier.Listener() {
+            @Override public void progress(int percent) {}
+            @Override public void over(String message) { said[0] = message; }
+        };
+        try {
+            file.delete();
+            file.createNewFile();
+            Copier.start(context, java.util.Collections.singletonList(v), "Movies/Drama");
+            assertTrue(Copier.busy());
+            until(() -> !Copier.busy());
+            assertEquals("1 video copied to Movies/Drama", said[0]);
+            org.junit.Assert.assertArrayEquals(film, Files.readAllBytes(file.toPath()));
+            org.junit.Assert.assertArrayEquals("the video itself stays", film, Files.readAllBytes(Media.video.toPath()));
+            assertEquals("My film.mp4", Media.put.getAsString("_display_name"));
+            assertEquals("Movies/Drama", Media.put.getAsString("relative_path"));
+            assertEquals(0, (int) Media.put.getAsInteger("is_pending"));
+            Copier.start(context, Arrays.asList(v, v), "Movies/Drama");
+            Copier.cancel();
+            until(() -> !Copier.busy());
+            assertTrue(said[0], said[0].startsWith("Stopped. 0 of 2") && (!file.exists() || Arrays.equals(film, Files.readAllBytes(file.toPath()))));
+            Media.video.delete();
+            Copier.start(context, java.util.Collections.singletonList(v), "Movies/Drama");
+            until(() -> !Copier.busy());
+            assertTrue(said[0], said[0].startsWith("0 of 1"));
+            assertFalse("nothing half done stays", file.exists());
+        } finally {
+            Copier.listener = null;
+        }
+    }
+
     @Test public void makesACopyThatPlays() throws Exception {
         Media.video = new File(context.getFilesDir(), "video");
         Media.made = file;

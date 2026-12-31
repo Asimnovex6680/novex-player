@@ -8,6 +8,38 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 public class UtilTest {
+    private static String told(String... places) {
+        java.util.List<Video> videos = new java.util.ArrayList<>();
+        java.util.Map<Long, String> where = new java.util.HashMap<>();
+        for (int i = 0; i < places.length; i++) {
+            videos.add(new Video(null, "v", i, places[i].substring(places[i].lastIndexOf('/') + 1), 1, 1, 1, 1, 1));
+            where.put((long) i, places[i]);
+        }
+        StringBuilder out = new StringBuilder();
+        for (Video v : Library.tellApart(videos, where)) out.append(v.folder).append("; ");
+        return out.toString();
+    }
+
+    @Test public void whereVideosMayGo() {
+        assertEquals("Movies/A", Library.target("Phone/Movies/A", false));
+        assertEquals("DCIM", Library.target("Phone/DCIM", false));
+        assertEquals("Download/A", Library.target("Phone/Download/A", true));
+        for (String s : new String[] {null, "Phone", "Phone/Download", "Phone/Android/media/com.whatsapp", "Phone/personal", "SD card/Movies/A"}) assertNull(s, Library.target(s, false));
+    }
+
+    @Test public void foldersWithTheSameName() {
+        assertEquals("Novex Player (Movies); Novex Player (Download); Camera; ", told("Phone/Movies/Novex Player", "Phone/Download/Novex Player", "Phone/DCIM/Camera"));
+        assertEquals("Camera (Phone); Camera (SD card); ", told("Phone/DCIM/Camera", "SD card/DCIM/Camera"));
+        assertEquals("a (Phone/x/s); a (Phone/y/s); ", told("Phone/x/s/a", "Phone/y/s/a"));
+        assertEquals("Drama (Phone); drama (Movies); ", told("Phone/Drama", "Phone/Movies/drama"));
+        Video v = new Video(null, "v", 1, "x", 1, 1, 1, 1, 1), w = new Video(null, "w", 2, "x", 1, 1, 1, 1, 1);
+        assertEquals("no place known", "x", Library.tellApart(java.util.Arrays.asList(v, w), java.util.Collections.emptyMap()).get(0).folder);
+        assertEquals("Phone/Movies/A", Library.place("Movies/A/", true));
+        assertEquals("SD card", Library.place("/", false));
+        assertEquals("Phone/Movies/A", Library.place("/storage/emulated/0/Movies/A/f.mp4"));
+        assertEquals("SD card/DCIM", Library.place("/storage/12AB-34CD/DCIM/f.mp4"));
+    }
+
     @Test public void time() {
         assertEquals("00:00", Util.time(-5));
         assertEquals("01:05", Util.time(65_999));

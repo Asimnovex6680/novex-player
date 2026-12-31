@@ -2117,7 +2117,7 @@ public class PlayerActivity extends AppCompatActivity {
     @RequiresApi(29)
     private void save(boolean soundOnly) {
         if (!seekable()) return;
-        if (Sealer.busy()) {
+        if (Sealer.busy() || Copier.busy()) {
             osd("Something else is being saved. Please wait");
             return;
         }

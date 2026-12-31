@@ -24,6 +24,7 @@ Rebuilt from the 1.2 APK, because its source was not available.
 | `PrivateActivity`, `Vault`, `Finger`, `PrivatePlayerActivity` | the private folder: lock and list, files and PIN, fingerprint, its player |
 | `Sealed`, `SealedSource`, `SealedPicture`, `Sealer` | Novex-only videos: the encrypted file format (described there), playing them, their thumbnails, making them |
 | `Novex` | the folder "Novex videos" |
+| `Copier` | copies into another folder |
 | `Transfer`, `SendActivity`, `ReceiveActivity` | videos from phone to phone |
 | `App` | start of the app, light or dark theme (colors: `values`, `values-night`) |
 | `Store` | settings, watched positions, added subtitles, bookmarks, favourites, playlists, hidden folders, intro and credits |

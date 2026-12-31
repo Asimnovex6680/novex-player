@@ -1,0 +1,2 @@
+<!-- The folders the app makes by itself, not on the phone. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval"><solid android:color="@color/accent" /></shape>

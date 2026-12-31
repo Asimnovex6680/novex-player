@@ -1,5 +1,21 @@
 # Changelog
 
+## 3.9
+
+New
+- "Send" and "Receive" on the main screen, for videos from phone to phone. "Send" lets you choose videos from several folders.
+- Copy or move videos to another folder, also to a new one: in the menu of a video or of a folder, and under the 3 dots when several are selected.
+  Android lets apps put videos only into Movies, DCIM and Pictures; copies may also go to Download. Copying needs Android 10, moving Android 11.
+
+Changed
+- Clearer library:
+  - Folders with the same name say where they are: "Novex Player (Movies)" and "Novex Player (Download)". The menu of a folder shows its place on the phone.
+  - A folder shows pictures of up to four of its videos. Continue watching, favorites and other lists the app makes by itself have a blue mark.
+  - "Folders" and "All videos" are two buttons on top. The button next to the search changes between grid and list.
+  - The menu of a video has icons, short explanations and groups.
+  - Folders show their size only when sorted by size. The play button does not lie on the list any more.
+  - Chosen videos have a check mark.
+
 ## 3.8
 
 New

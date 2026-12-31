@@ -873,16 +873,14 @@ public class ScreensTest {
             idle(50);
             choose("Remove from favorites");
             list(m, () -> l.getChildCount() == 3); // empty: back outside
-            m.findViewById(R.id.menuBtn).performClick();
-            idle(50);
-            choose("Grid view");
+            m.findViewById(R.id.viewBtn).performClick();
             list(m, () -> l.getChildCount() == 3 && l.getChildAt(1).getLeft() > 0);
             assertEquals("Ammi", line(m, 1, R.id.name));
             l.getChildAt(1).findViewById(R.id.more).performClick();
             idle(50);
             choose("Hide this folder");
             list(m, () -> l.getChildCount() == 2);
-            assertTrue("hidden there too", line(m, 0, R.id.sub).startsWith("1 video "));
+            assertEquals("hidden there too", "1 video", line(m, 0, R.id.sub));
             c.pause().stop();
             try (ActivityController<SettingsActivity> sc = Robolectric.buildActivity(SettingsActivity.class)) {
                 SettingsActivity set = sc.setup().get();
@@ -929,7 +927,7 @@ public class ScreensTest {
             MainActivity m = c.setup().get();
             androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
             list(m, () -> l.getChildCount() == 2);
-            m.findViewById(R.id.viewBtn).performClick(); // one list
+            m.findViewById(R.id.videosTab).performClick(); // one list
             list(m, () -> l.getChildCount() == 3);
             rowMenu(m, 2, "Add to playlist");
             choose("+ New playlist");
@@ -937,18 +935,19 @@ public class ScreensTest {
             list(m, () -> l.getChildCount() == 4);
             assertEquals("Wedding \"2024\" | ki", line(m, 0, R.id.name));
             l.getChildAt(1).performLongClick(); // a and b
-            list(m, () -> l.getChildCount() == 3 && m.findViewById(R.id.listBtn).getVisibility() == View.VISIBLE);
+            list(m, () -> l.getChildCount() == 3 && m.findViewById(R.id.moreBtn).getVisibility() == View.VISIBLE);
             l.getChildAt(1).performClick();
             idle(50);
-            m.findViewById(R.id.listBtn).performClick();
+            m.findViewById(R.id.moreBtn).performClick();
             idle(50);
+            choose("Add to playlist");
             choose("Wedding");
             list(m, () -> line(m, 0, R.id.sub).startsWith("3 videos"));
             m.addTo("Wedding \"2024\" | ki", Collections.singletonList(Uri.parse(BASE + 1)));
             assertEquals("not twice", 3, store.playlists().get("Wedding \"2024\" | ki").size());
 
             l.getChildAt(0).performClick();
-            list(m, () -> l.getChildCount() == 3);
+            list(m, () -> l.getAdapter().getItemCount() == 3 && line(m, 0, R.id.name).endsWith(".mp4"));
             assertEquals("in the order they were put in", "c.mp4", line(m, 0, R.id.name));
             rowMenu(m, 0, "Move down in playlist");
             list(m, () -> line(m, 1, R.id.name).equals("c.mp4"));
@@ -1558,14 +1557,14 @@ public class ScreensTest {
 
     /** A pretend MediaStore. */
     public static class Videos extends android.content.ContentProvider {
-        static Object[][] rows = {};
+        static Object[][] rows = {}, places = {};
         @Override public android.os.ParcelFileDescriptor openFile(Uri u, String mode) throws java.io.FileNotFoundException {
             return android.os.ParcelFileDescriptor.open(new File(getContext().getFilesDir(), "long.mp4"), android.os.ParcelFileDescriptor.MODE_READ_ONLY);
         }
         @Override public boolean onCreate() { return true; }
         @Override public android.database.Cursor query(Uri u, String[] cols, String s, String[] a, String o) {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
-            for (Object[] r : rows) c.addRow(r);
+            for (Object[] r : cols.length == 3 ? places : rows) c.addRow(r);
             return c;
         }
         static String asked = ""; // the last question to Android about files, and for how many
@@ -1585,7 +1584,8 @@ public class ScreensTest {
 
     private static String line(MainActivity m, int i, int id) {
         androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
-        return ((android.widget.TextView) l.findViewHolderForAdapterPosition(i).itemView.findViewById(id)).getText().toString();
+        androidx.recyclerview.widget.RecyclerView.ViewHolder h = l.findViewHolderForAdapterPosition(i);
+        return h == null ? "" : ((android.widget.TextView) h.itemView.findViewById(id)).getText().toString(); // null: the list is being made anew
     }
 
     private void list(MainActivity m, BooleanSupplier ok) throws Exception {
@@ -1597,6 +1597,74 @@ public class ScreensTest {
             root.layout(0, 0, 800, 1200);
         }
         assertTrue(ok.getAsBoolean());
+    }
+
+    @Test public void libraryTellsFoldersApart() throws Exception {
+        shadowOf((android.app.Application) context).grantPermissions(android.Manifest.permission.READ_MEDIA_VIDEO);
+        Robolectric.setupContentProvider(Videos.class, "media");
+        Videos.rows = new Object[][] {
+            {1L, "a.mp4", 10L, "Novex Player", 1000L, 100L, 1L, 640, 360}, {2L, "z.mp4", 20L, "Novex Player", 1000L, 9L << 20, 2L, 640, 360}};
+        Videos.places = new Object[][] {{10L, "Movies/Novex Player/", "external_primary"}, {20L, "Download/Novex Player/", "external_primary"}};
+        new Store(context).prefs.edit().putInt("sort", Library.BY_NAME).apply();
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity m = c.setup().get();
+            androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
+            list(m, () -> l.getChildCount() == 2);
+            assertEquals("Novex Player (Download)", line(m, 0, R.id.name));
+            assertEquals("Novex Player (Movies)", line(m, 1, R.id.name));
+            assertFalse("no size", line(m, 0, R.id.sub).contains("MB"));
+            rowMenu(m, 1, "Location"); // says where, does nothing
+            rowMenu(m, 1, "Move all to another folder");
+            choose("New folder");
+            type(" .My/film ");
+            assertTrue(Videos.asked, Videos.asked.startsWith("create_write_request 1 "));
+            View send = m.findViewById(R.id.sendBtn);
+            m.findViewById(R.id.receiveBtn).performClick();
+            Intent next = shadowOf(m).getNextStartedActivity();
+            while (next.getComponent() == null) next = shadowOf(m).getNextStartedActivity(); // the question of Android before
+            assertEquals(ReceiveActivity.class.getName(), next.getComponent().getClassName());
+            send.performClick(); // now choose
+            android.widget.TextView heading = m.findViewById(R.id.title);
+            assertEquals("Choose videos to send", heading.getText().toString());
+            assertFalse(send.isEnabled());
+            for (int i = 0; i < 2; i++) { // one from each folder
+                l.getChildAt(i).performClick();
+                list(m, () -> l.getChildCount() == 1);
+                l.getChildAt(0).performClick();
+                list(m, () -> l.getChildAt(0).isActivated());
+                m.getOnBackPressedDispatcher().onBackPressed();
+                list(m, () -> l.getChildCount() == 2);
+            }
+            assertEquals("2 selected", heading.getText().toString());
+            assertEquals("Send 2 videos", ((android.widget.TextView) m.findViewById(R.id.sendBtnText)).getText().toString());
+            send.performClick();
+            assertEquals(SendActivity.class.getName(), shadowOf(m).getNextStartedActivity().getComponent().getClassName());
+            assertEquals(2, SendActivity.videos.size());
+            SendActivity.videos = Collections.emptyList();
+            assertEquals("over", "Novex Player", heading.getText().toString());
+            send.performClick();
+            m.getOnBackPressedDispatcher().onBackPressed(); // changed my mind
+            assertEquals("Novex Player", heading.getText().toString());
+            View tabs = m.findViewById(R.id.tabs), all = m.findViewById(R.id.videosTab);
+            assertTrue(m.findViewById(R.id.foldersTab).isSelected());
+            all.performClick();
+            list(m, () -> l.getChildCount() == 2 && line(m, 0, R.id.name).equals("a.mp4"));
+            assertTrue(all.isSelected());
+            m.findViewById(R.id.foldersTab).performClick();
+            list(m, () -> line(m, 0, R.id.name).startsWith("Novex"));
+            l.getChildAt(0).performClick();
+            list(m, () -> l.getChildCount() == 1);
+            assertEquals("Novex Player (Download)", ((android.widget.TextView) m.findViewById(R.id.title)).getText().toString());
+            assertEquals("only at the top", View.GONE, tabs.getVisibility());
+            m.getOnBackPressedDispatcher().onBackPressed();
+            assertEquals(View.VISIBLE, tabs.getVisibility());
+            new Store(context).prefs.edit().putInt("sort", Library.BY_SIZE).apply();
+            c.recreate();
+            list(c.get(), () -> ((androidx.recyclerview.widget.RecyclerView) c.get().findViewById(R.id.list)).getChildCount() == 2);
+            assertTrue(line(c.get(), 0, R.id.sub), line(c.get(), 0, R.id.sub).contains("9.0 MB"));
+        } finally {
+            Videos.places = new Object[0][];
+        }
     }
 
     @Test public void libraryFoldersAndChoosingSeveral() throws Exception {

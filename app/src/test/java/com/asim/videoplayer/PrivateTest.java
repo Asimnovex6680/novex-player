@@ -492,7 +492,10 @@ public class PrivateTest {
             });
             l.getChildAt(0).performLongClick();
             l.getChildAt(1).performClick();
-            m.findViewById(R.id.hideBtn).performClick();
+            m.findViewById(R.id.moreBtn).performClick();
+            java.util.ArrayList<View> line = new java.util.ArrayList<>();
+            org.robolectric.shadows.ShadowDialog.getLatestDialog().getWindow().getDecorView().findViewsWithText(line, "Move to private folder", View.FIND_VIEWS_WITH_TEXT);
+            ((View) line.get(0).getParent().getParent()).performClick();
             Intent i = shadowOf(m).getNextStartedActivity();
             assertEquals(PrivateActivity.class.getName(), i.getComponent().getClassName());
             assertEquals(2, i.getParcelableArrayListExtra(PrivateActivity.EXTRA_ADD).size());

@@ -53,7 +53,7 @@ final class Sealer {
 
     /** A null password: every Novex Player can play it. */
     static void start(Context c, Video from, String password) {
-        if (running != null || Saver.busy()) return;
+        if (running != null || Saver.busy() || Copier.busy()) return;
         Sealer s = running = new Sealer(c, from, Util.fileName(from.name) + Sealed.ENDING);
         SaveService.start(c);
         new Thread(() -> {
