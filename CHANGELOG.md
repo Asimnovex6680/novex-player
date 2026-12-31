@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.6
+
+New
+- Novex-only videos (making them: Android 10 and newer). Menu of a video > "Make a Novex-only copy": an encrypted copy (`.novex`) in Download/Novex Player
+  that only Novex Player can play, and only with the password chosen for it. The original stays as it is.
+  - To play one: tap it in WhatsApp or a file manager, or 3-dot menu > Open file. It is decrypted in memory only and can be skipped through like any video.
+  - While it is open, screenshots, screen recording (also of its sound), "Save clip" and "Save audio" are blocked. The password is asked again each time.
+  - A forgotten password cannot be recovered. Versions before 3.6 cannot play these files.
+
 ## 3.5
 
 New

@@ -24,6 +24,8 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
@@ -218,6 +220,10 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onStart() {
         super.onStart();
         started = true;
+        if (Build.VERSION.SDK_INT >= 29) {
+            Sealer.listener = sealing;
+            if (Sealer.busy()) showWork(); // this screen was made anew meanwhile
+        }
         // may have been changed in the player or in the settings
         adapter.hideTimes(store.hideTimes());
         applyGrid();
@@ -251,6 +257,8 @@ public class MainActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (panel != null) panel.dismiss();
+        if (Build.VERSION.SDK_INT >= 29 && Sealer.listener == sealing) Sealer.listener = null;
+        if (working != null) working.dismiss();
         getContentResolver().unregisterContentObserver(observer);
         handler.removeCallbacksAndMessages(null);
         io.shutdownNow();
@@ -500,7 +508,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void pick() {
         try {
-            picker.launch(new String[] {"video/*"});
+            picker.launch(new String[] {"video/*", "application/octet-stream"}); // the second one for Novex-only videos
         } catch (ActivityNotFoundException e) {
             toast("No file picker app on this phone");
         }
@@ -772,6 +780,10 @@ public class MainActivity extends AppCompatActivity {
         acts.add(() -> new AlertDialog.Builder(this).setTitle(v.name).setMessage("Folder: " + v.folder
                 + "\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
                 + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null).show());
+        if (Build.VERSION.SDK_INT >= 29) {
+            names.add("Make a Novex-only copy");
+            acts.add(() -> askSeal(v));
+        }
         if (Build.VERSION.SDK_INT >= 30) { // before Android 11 there is no system dialog that allows this safely
             names.add("Move to private folder");
             acts.add(() -> makePrivate(new ArrayList<>(Collections.singletonList(v.uri))));
@@ -788,6 +800,69 @@ public class MainActivity extends AppCompatActivity {
         Intent i = uris.size() == 1 ? new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uris.get(0))
                 : new Intent(Intent.ACTION_SEND_MULTIPLE).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
         startActivity(Intent.createChooser(i.setType("video/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null));
+    }
+
+    // ---------------------------------------------------------------- Novex-only videos
+
+    private AlertDialog working;
+    private final Sealer.Listener sealing = new Sealer.Listener() {
+        @Override public void progress(int percent) { if (working != null) working.setMessage(percent + "%"); }
+        @Override public void over(Uri file, String name) {
+            if (working != null) working.dismiss();
+            working = null;
+            if (file != null) sealed(file, name);
+        }
+    };
+
+    @RequiresApi(29)
+    void askSeal(Video v) {
+        if (Sealer.busy()) {
+            showWork(); // it was hidden
+            return;
+        }
+        if (Saver.busy()) {
+            toast("Something else is being saved. Please wait");
+            return;
+        }
+        int p = (int) (20 * getResources().getDisplayMetrics().density);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(p, p / 2, p, 0);
+        EditText[] twice = {new EditText(this), new EditText(this)};
+        for (int i = 0; i < 2; i++) {
+            twice[i].setHint(i == 0 ? "Password" : "The same password again");
+            twice[i].setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            box.addView(twice[i]);
+        }
+        ScrollView scroll = new ScrollView(this); // the keyboard leaves little room
+        scroll.addView(box);
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("Novex-only copy").setMessage("An encrypted copy that only Novex Player can play, and only with this password. "
+                + "A forgotten password cannot be recovered, so keep the original video.").setView(scroll).setPositiveButton("Make copy", null).setNegativeButton("Cancel", null).show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b -> { // stays open until it is right
+            String a = Sealed.tidy(twice[0].getText().toString());
+            twice[0].setError(a.length() < Sealed.SHORTEST ? "At least " + Sealed.SHORTEST + " characters" : null);
+            twice[1].setError(a.equals(Sealed.tidy(twice[1].getText().toString())) ? null : "Not the same password");
+            if (twice[0].getError() != null || twice[1].getError() != null) return;
+            d.dismiss();
+            Sealer.start(this, v.uri, v.name, a);
+            if (Sealer.busy()) showWork();
+        });
+        twice[0].requestFocus();
+    }
+
+    /** "Hide" only takes the window away: the copy goes on. */
+    @RequiresApi(29)
+    private void showWork() {
+        if (working != null && working.isShowing()) return;
+        working = new AlertDialog.Builder(this).setTitle("Making Novex-only copy").setMessage(Sealer.percent() + "%")
+                .setPositiveButton("Hide", null).setNegativeButton("Stop", (d, w) -> Sealer.cancel()).setCancelable(false).show();
+    }
+
+    private void sealed(Uri file, String name) {
+        new AlertDialog.Builder(this).setTitle("Novex-only copy is ready").setMessage(name + "\n\nSaved in Download/Novex Player. To play it later: menu > Open file.")
+                .setPositiveButton("Share", (d, w) -> startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("application/octet-stream")
+                        .putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), null)))
+                .setNeutralButton("Play", (d, w) -> play(file, Collections.emptyList())).setNegativeButton("Close", null).show();
     }
 
     @RequiresApi(30)

@@ -1,6 +1,6 @@
 # Privacy Policy for Novex Player
 
-Effective date: 30 December 2026  
+Effective date: 31 December 2026  
 Developer: Asim Zeeshan Tech Solutions  
 Contact: support@novexhome.online
 
@@ -29,6 +29,11 @@ This stays on your phone, except for the Android backup described below. You can
 Videos you move to the private folder are kept in the app's own storage, behind a PIN. The video files themselves are not encrypted.
 If you use your fingerprint, Android checks it. The app only learns whether it matched and never receives your fingerprint.
 We do not know your PIN and cannot recover it.
+
+## Novex-only videos
+
+If you make a Novex-only copy of a video, the app encrypts it on your phone with the password you choose and saves it in Download/Novex Player.
+The password is not saved and not sent to anyone. We do not know it and cannot recover it. The original video is not changed.
 
 ## Internet
 

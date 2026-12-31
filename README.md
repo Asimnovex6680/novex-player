@@ -22,6 +22,7 @@ Rebuilt from the 1.2 APK, because its source was not available.
 | `Saver`, `SaveService` | saves a part of the video, or only its sound, as a new file, also after the app has left the screen |
 | `DelayedSound`, `DelayedText` | sound and subtitles later or earlier than the picture |
 | `PrivateActivity`, `Vault`, `Finger`, `PrivatePlayerActivity` | the private folder: lock and list, files and PIN, fingerprint, its player |
+| `Sealed`, `SealedSource`, `Sealer` | Novex-only videos: the encrypted file format (described there), playing and making them |
 | `App` | start of the app, light or dark theme (colors: `values`, `values-night`) |
 | `Store` | settings, watched positions, added subtitles, bookmarks, favourites, playlists, hidden folders, intro and credits |
 

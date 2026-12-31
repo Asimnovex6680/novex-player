@@ -95,6 +95,7 @@ import androidx.media3.ui.DefaultTrackNameProvider;
 import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.SubtitleView;
 import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -169,6 +170,7 @@ public class PlayerActivity extends AppCompatActivity {
     private volatile long frameUs = C.TIME_UNSET; // the picture on the screen, set by the player's own thread
     private volatile Runnable frameShown; // while single pictures are looked at
     private String saving = "";
+    private boolean guarded; // a Novex-only video is open: no way for its picture or sound out of the app
     private long sentTo = C.TIME_UNSET, wantedAt; // see place()
     private long credits, tickedAt = -1; // how long before the end the next video starts, and where the last tick was
 
@@ -317,6 +319,26 @@ public class PlayerActivity extends AppCompatActivity {
         if (!Vault.inside(this, uri)) return true;
         toast("Video not found");
         return false;
+    }
+
+    /** Against recording the screen, its sound included, and screenshots. The private player is always like this, but for the sound. */
+    private void guard(boolean on) {
+        if (on == guarded) return;
+        guarded = on;
+        exo.setAudioAttributes(sound(on), true);
+        if (secret()) return;
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        SurfaceView s = (SurfaceView) playerView.getVideoSurfaceView();
+        s.setSecure(on);
+        if (s.getVisibility() != View.VISIBLE) return; // another view shows the video, see Picture
+        s.setVisibility(View.GONE); // only a new surface takes it over
+        handler.post(() -> { if (!picture.special()) s.setVisibility(View.VISIBLE); });
+    }
+
+    private static AudioAttributes sound(boolean guarded) {
+        return new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .setAllowedCapturePolicy(guarded ? C.ALLOW_CAPTURE_BY_NONE : C.ALLOW_CAPTURE_BY_ALL).build();
     }
 
     /** "Share" puts the video in another place than "open with". */
@@ -641,11 +663,10 @@ public class PlayerActivity extends AppCompatActivity {
                 .setLoadControl(new DefaultLoadControl.Builder().setTargetBufferBytes((int) Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 4)).build())
                 .setMediaSourceFactory(new SubtitleSources(this, new DefaultMediaSourceFactory(
                         // many http links send the player on to https
-                        new DefaultDataSource.Factory(this, new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)), new DefaultExtractorsFactory()
+                        SealedSource.factory(new DefaultDataSource.Factory(this, new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true))), new DefaultExtractorsFactory()
                         .setConstantBitrateSeekingEnabled(true).setConstantBitrateSeekingAlwaysEnabled(true)), () -> delayedText.delayUs))
                 // pause for calls and other players, and when the headphones come out
-                .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                .setAudioAttributes(sound(false), true)
                 .setHandleAudioBecomingNoisy(store.is("noisy", true))
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .setSeekParameters(SeekParameters.EXACT)
@@ -730,6 +751,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void opened() {
         MediaItem m = exo.getCurrentMediaItem();
         if (m == null) return;
+        guard(Sealed.known(Uri.parse(m.mediaId)) != null);
         title.setText(m.mediaMetadata.title);
         if (store.history() && !secret()) store.prefs.edit().putString("last", m.mediaId).apply();
         triedSoftware = triedSound = false;
@@ -931,7 +953,12 @@ public class PlayerActivity extends AppCompatActivity {
 
     void failed(PlaybackException e) {
         MediaItem m = exo.getCurrentMediaItem();
-        if (m == null) return;
+        if (m == null || isFinishing()) return;
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (!(t instanceof Sealed.Locked)) continue;
+            askPassword(((Sealed.Locked) t).uri);
+            return;
+        }
         // Not a video file, and the link does not say what it is: it may be a playlist.
         if (isWeb(Uri.parse(m.mediaId)) && streamTry < 2 && e.errorCode >= 3000 && e.errorCode < 4000) {
             replaceItem(m.buildUpon().setMimeType(streamTry++ == 0 ? MimeTypes.APPLICATION_M3U8 : MimeTypes.APPLICATION_MPD).build());
@@ -1016,6 +1043,65 @@ public class PlayerActivity extends AppCompatActivity {
         if (!gestures.locked) setControls(true);
     }
 
+    /** A Novex-only video. Without the password the player stands still, and "play" asks again. */
+    private void askPassword(Uri uri) {
+        prep("This video needs a password. Press play to type it in", false);
+        errorShown = true;
+        EditText e = new EditText(this);
+        e.setHint("Password");
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        FrameLayout box = new FrameLayout(this);
+        int p = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(p, p / 2, p, 0);
+        box.addView(e);
+        AlertDialog d = show(new AlertDialog.Builder(this).setTitle("Novex-only video").setMessage("Type the password of this video").setView(box)
+                .setPositiveButton("Play", null).setNegativeButton("Cancel", null));
+        d.setCanceledOnTouchOutside(false);
+        Button ok = d.getButton(AlertDialog.BUTTON_POSITIVE);
+        ok.setOnClickListener(v -> { // stays open until the password is right
+            String typed = e.getText().toString();
+            if (Sealed.tidy(typed).isEmpty()) return;
+            ok.setEnabled(false);
+            d.setMessage("Checking...");
+            new Thread(() -> {
+                String why = null;
+                try {
+                    Sealed.unlock(getApplicationContext(), uri, typed);
+                } catch (Sealed.Refused x) {
+                    why = x.getMessage();
+                } catch (IOException x) {
+                    why = "The file could not be read";
+                }
+                String wrong = why;
+                handler.post(() -> unlocked(d, uri, wrong));
+            }).start();
+        });
+        e.requestFocus();
+    }
+
+    private void unlocked(AlertDialog d, Uri uri, String wrong) {
+        if (exo == null || isFinishing()) {
+            Sealed.forget();
+            return;
+        }
+        if (!d.isShowing()) return; // cancelled meanwhile, or another video was opened
+        if (wrong != null) {
+            d.setMessage(wrong);
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            return;
+        }
+        closeDialog();
+        guard(true);
+        exo.prepare();
+        exo.play(); // also after a look into another app for the password
+    }
+
+    /** The next time the password is needed again. */
+    @Override public void finish() {
+        Sealed.forget();
+        super.finish();
+    }
+
     private boolean wantsToPlay() {
         return exo != null && exo.getPlayWhenReady() && exo.getPlaybackState() != Player.STATE_ENDED && exo.getPlaybackState() != Player.STATE_IDLE;
     }
@@ -1079,6 +1165,10 @@ public class PlayerActivity extends AppCompatActivity {
         if (m == null || exo.isCurrentMediaItemSeekable() || fixer.busy() || isCopy(m) || m.mediaId.equals(unfixable)) return;
         Uri uri = Uri.parse(m.mediaId);
         if (isWeb(uri)) return;
+        if (guarded) { // the copy would be one that every player can read
+            cannotFix(m.mediaId);
+            return;
+        }
         if (fixer.ready(m.mediaId)) useCopy(m.mediaId, fixer.copyFor(m.mediaId));
         else if (fixer.hasRoom(uri)) fixer.start(m.mediaId, uri);
         else {
@@ -1718,7 +1808,7 @@ public class PlayerActivity extends AppCompatActivity {
         o.row(R.drawable.op_touch, "Double-tap seek", skipMs() / 1000 + "s", this::skipDialog);
         o.row(R.drawable.op_equalizer, "Equalizer", store.is("eq", false) ? "On" : "Off", this::equalizerDialog);
 
-        boolean q = Build.VERSION.SDK_INT >= 29 && !secret(); // these end in the gallery
+        boolean q = Build.VERSION.SDK_INT >= 29 && !secret() && !guarded; // these end in the gallery
         if (picture || brightness >= 0) o.section("Picture");
         if (picture) {
             if (q) o.row(R.drawable.op_camera, "Take screenshot", null, () -> Screenshot.take(this, this.picture, exo.getVideoSize(), String.valueOf(title.getText()), this::osd));
@@ -1830,7 +1920,7 @@ public class PlayerActivity extends AppCompatActivity {
         now.run();
         AlertDialog d = topDialog("Frame by frame", value, new String[] {"« Previous", "Next »"}, new Runnable[] {() -> step(false), () -> step(true)}, "Screenshot");
         View shot = d.getButton(AlertDialog.BUTTON_NEUTRAL);
-        if (Build.VERSION.SDK_INT < 29 || secret()) shot.setVisibility(View.GONE);
+        if (Build.VERSION.SDK_INT < 29 || secret() || guarded) shot.setVisibility(View.GONE);
         else shot.setOnClickListener(v -> Screenshot.take(this, picture, exo.getVideoSize(), String.valueOf(title.getText()), this::toast)); // stays open
         frameShown = now;
         d.setOnDismissListener(x -> { if (frameShown == now) frameShown = null; });
@@ -1973,6 +2063,10 @@ public class PlayerActivity extends AppCompatActivity {
     @RequiresApi(29)
     private void save(boolean soundOnly) {
         if (!seekable()) return;
+        if (Sealer.busy()) {
+            osd("Something else is being saved. Please wait");
+            return;
+        }
         if (!soundOnly && loopB == C.TIME_UNSET) {
             prep("First mark the clip with A-B repeat: point A at its start, point B at its end", true);
             return;

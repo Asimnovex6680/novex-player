@@ -1,0 +1,293 @@
+package com.asim.videoplayer;
+
+import static android.os.Looper.getMainLooper;
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.ParcelFileDescriptor;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.EditText;
+import android.widget.TextView;
+import androidx.appcompat.app.AlertDialog;
+import androidx.media3.common.C;
+import androidx.media3.common.Player;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.ui.PlayerView;
+import androidx.test.core.app.ApplicationProvider;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Random;
+import java.util.function.BooleanSupplier;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.shadows.ShadowDialog;
+
+/** Novex-only videos: right with the password, and nothing without it. */
+@RunWith(RobolectricTestRunner.class)
+public class SealedTest {
+    private static final String PASSWORD = "correct horse";
+
+    private final Context context = ApplicationProvider.getApplicationContext();
+    private final File file = new File(context.getFilesDir(), "film.novex");
+    private final Uri uri = Uri.fromFile(file);
+
+    @Before public void before() { Sealed.forget(); }
+    @After public void after() { Sealed.forget(); }
+
+    private static byte[] seal(byte[] video) throws Exception {
+        Sealed s = Sealed.create(PASSWORD, video.length);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        s.writeHead(out);
+        byte[] closed = new byte[Sealed.BLOCK + Sealed.TAG];
+        for (int b = 0; b * Sealed.BLOCK < video.length; b++) {
+            byte[] plain = Arrays.copyOfRange(video, b * Sealed.BLOCK, b * Sealed.BLOCK + s.bytesIn(b));
+            out.write(closed, 0, s.seal(b, plain, plain.length, closed));
+        }
+        assertEquals(s.size(), out.size());
+        return out.toByteArray();
+    }
+
+    private static byte[] noise(int n) {
+        byte[] b = new byte[n];
+        new Random(5).nextBytes(b);
+        return b;
+    }
+
+    private byte[] read(long from, long length) throws IOException {
+        DataSource d = SealedSource.factory(new DefaultDataSource.Factory(context)).createDataSource();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try {
+            long says = d.open(new DataSpec.Builder().setUri(uri).setPosition(from).setLength(length).build());
+            assertNotNull(d.getUri());
+            byte[] some = new byte[7001];
+            for (int n; (n = d.read(some, 0, some.length)) != C.RESULT_END_OF_INPUT; ) out.write(some, 0, n);
+            assertEquals(says, out.size());
+        } finally {
+            d.close();
+        }
+        return out.toByteArray();
+    }
+
+    private static String refused(byte[] file, String password) {
+        return assertThrows(Sealed.Refused.class, () -> Sealed.read(new ByteArrayInputStream(file), password)).getMessage();
+    }
+
+    @Test public void readsFromAnyPlace() throws Exception {
+        for (int size : new int[] {1, Sealed.BLOCK - 1, Sealed.BLOCK, 3 * Sealed.BLOCK, 3 * Sealed.BLOCK + 77}) {
+            byte[] video = noise(size);
+            Files.write(file.toPath(), seal(video));
+            Sealed.forget();
+            Sealed.unlock(context, uri, " " + PASSWORD + "\n"); // copied out of a message
+            for (int from : new int[] {0, 1, Sealed.BLOCK - 1, Sealed.BLOCK, Sealed.BLOCK + 1, 2 * Sealed.BLOCK + 5, size - 1, size}) {
+                if (from > size) continue;
+                assertArrayEquals(Arrays.copyOfRange(video, from, size), read(from, C.LENGTH_UNSET));
+                if (from == size) continue; // Media3 never asks for nothing
+                int some = Math.min(70_000, size - from);
+                assertArrayEquals(Arrays.copyOfRange(video, from, from + some), read(from, some));
+            }
+        }
+    }
+
+    @Test public void ordinaryFilesGoThrough() throws Exception {
+        for (int size : new int[] {0, 3, 8, 100_000}) {
+            byte[] video = noise(size);
+            Files.write(file.toPath(), video);
+            assertArrayEquals(video, read(0, C.LENGTH_UNSET));
+            if (size > 5) assertArrayEquals(Arrays.copyOfRange(video, 5, size), read(5, C.LENGTH_UNSET));
+        }
+    }
+
+    @Test public void nothingWithoutThePassword() throws Exception {
+        byte[] video = "ftypmp42 a very well known text".getBytes(StandardCharsets.US_ASCII), closed = seal(video);
+        assertFalse(new String(closed, StandardCharsets.ISO_8859_1).contains("ftyp"));
+        assertFalse("another salt each time", Arrays.equals(closed, seal(video)));
+        assertEquals("Wrong password", refused(closed, "Correct horse"));
+        Files.write(file.toPath(), closed);
+        assertThrows(Sealed.Locked.class, () -> read(0, C.LENGTH_UNSET));
+        assertThrows(Sealed.Refused.class, () -> Sealed.unlock(context, uri, "wrong one"));
+        assertNull(Sealed.known(uri));
+    }
+
+    @Test public void noticesDamage() throws Exception {
+        byte[] closed = seal(noise(2 * Sealed.BLOCK + 9));
+        Files.write(file.toPath(), Arrays.copyOf(closed, closed.length - 1));
+        assertEquals("This file is incomplete. Copy or download it again", assertThrows(Sealed.Refused.class, () -> Sealed.unlock(context, uri, PASSWORD)).getMessage());
+
+        byte[] swapped = closed.clone(); // two whole blocks changed places
+        int one = (int) Sealed.placeOf(0), two = (int) Sealed.placeOf(1);
+        System.arraycopy(closed, one, swapped, two, two - one);
+        System.arraycopy(closed, two, swapped, one, two - one);
+        Files.write(file.toPath(), swapped);
+        Sealed.unlock(context, uri, PASSWORD);
+        assertThrows(IOException.class, () -> read(0, C.LENGTH_UNSET));
+
+        byte[] other = closed.clone();
+        other[Sealed.HEAD - Sealed.TAG - 1]++; // the length
+        assertEquals("Wrong password", refused(other, PASSWORD));
+        other = closed.clone();
+        other[8] = 2;
+        assertEquals("This video needs a newer version of Novex Player", refused(other, PASSWORD));
+        other = closed.clone();
+        other[9] = 127; // rounds for hours
+        assertEquals("This file is damaged or incomplete", refused(other, PASSWORD));
+        assertEquals("This file is damaged or incomplete", refused(Arrays.copyOf(closed, 20), PASSWORD));
+        assertEquals("This is not a Novex-only video", refused(new byte[100], PASSWORD));
+    }
+
+    // ---------------------------------------------------------------- the screens
+
+    private byte[] film() throws IOException { try (InputStream in = getClass().getResourceAsStream("/long.mp4")) { return in.readAllBytes(); } }
+
+    private static void until(BooleanSupplier ok) throws Exception {
+        for (int i = 0; i < 2000 && !ok.getAsBoolean(); i++) {
+            shadowOf(getMainLooper()).idleFor(Duration.ofMillis(10));
+            Thread.sleep(5);
+        }
+        assertTrue("timed out", ok.getAsBoolean());
+    }
+
+    private static AlertDialog dialog() { return (AlertDialog) ShadowDialog.getLatestDialog(); }
+
+    private static String message() { return ((TextView) dialog().findViewById(android.R.id.message)).getText().toString(); }
+
+    private static void fields(View v, java.util.List<EditText> out) {
+        if (v instanceof EditText) out.add((EditText) v);
+        if (v instanceof ViewGroup) for (int i = 0; i < ((ViewGroup) v).getChildCount(); i++) fields(((ViewGroup) v).getChildAt(i), out);
+    }
+
+    private static void type(String... texts) {
+        java.util.List<EditText> f = new java.util.ArrayList<>();
+        fields(dialog().getWindow().getDecorView(), f);
+        assertEquals(texts.length, f.size());
+        for (int i = 0; i < texts.length; i++) f.get(i).setText(texts[i]);
+        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+    }
+
+    private static boolean secure(PlayerActivity a) { return (a.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE) != 0; }
+
+    @Test public void playerAsksForThePassword() throws Exception {
+        Files.write(file.toPath(), seal(film()));
+        ActivityController<PlayerActivity> ctl = Robolectric.buildActivity(PlayerActivity.class, new Intent(Intent.ACTION_VIEW, uri));
+        PlayerActivity a = ctl.setup().get();
+        Player player = ((PlayerView) a.findViewById(R.id.playerView)).getPlayer();
+        until(() -> dialog() != null && dialog().isShowing());
+        assertFalse(secure(a));
+
+        dialog().getButton(DialogInterface.BUTTON_NEGATIVE).performClick();
+        shadowOf(getMainLooper()).idle();
+        AlertDialog first = dialog();
+        a.findViewById(R.id.playBtn).performClick(); // asks again
+        until(() -> dialog() != first && dialog().isShowing());
+
+        type("not this one");
+        until(() -> message().equals("Wrong password"));
+        assertEquals(Player.STATE_IDLE, player.getPlaybackState());
+        type(PASSWORD);
+        until(() -> player.getPlaybackState() == Player.STATE_READY);
+        assertFalse(dialog().isShowing());
+        assertTrue(player.getPlayWhenReady());
+        assertEquals(1_200_000, player.getDuration(), 100);
+        assertTrue(secure(a));
+        assertEquals(C.ALLOW_CAPTURE_BY_NONE, player.getAudioAttributes().allowedCapturePolicy);
+        assertEquals(View.VISIBLE, ((PlayerView) a.findViewById(R.id.playerView)).getVideoSurfaceView().getVisibility());
+        player.seekTo(900_000);
+        until(() -> player.getPlaybackState() == Player.STATE_READY);
+        assertNull(player.getPlayerError());
+
+        File plain = new File(context.getFilesDir(), "plain.mp4"); // an ordinary video in the same player
+        Files.write(plain.toPath(), film());
+        ctl.newIntent(new Intent(Intent.ACTION_VIEW, Uri.fromFile(plain)));
+        until(() -> player.getPlaybackState() == Player.STATE_READY);
+        assertFalse(secure(a));
+        assertEquals(C.ALLOW_CAPTURE_BY_ALL, player.getAudioAttributes().allowedCapturePolicy);
+
+        a.finish();
+        assertNull("asked again next time", Sealed.known(uri));
+        ctl.pause().stop().destroy();
+    }
+
+    /** A pretend MediaStore: one video, and one new file. */
+    public static class Media extends android.content.ContentProvider {
+        static File video, made;
+        static ContentValues put;
+
+        @Override public boolean onCreate() { return true; }
+        @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws java.io.FileNotFoundException {
+            return ParcelFileDescriptor.open(u.getPath().contains("downloads") ? made : video, ParcelFileDescriptor.parseMode(mode));
+        }
+        @Override public android.database.Cursor query(Uri u, String[] cols, String s, String[] args, String o) { return new android.database.MatrixCursor(cols); }
+        @Override public String getType(Uri u) { return null; }
+        @Override public Uri insert(Uri u, ContentValues v) {
+            put = new ContentValues(v);
+            return Uri.parse("content://media/external/downloads/9");
+        }
+        @Override public int delete(Uri u, String s, String[] args) { return made.delete() ? 1 : 0; }
+        @Override public int update(Uri u, ContentValues v, String s, String[] args) {
+            put.putAll(v);
+            return 1;
+        }
+    }
+
+    @Test public void makesACopyThatPlays() throws Exception {
+        Media.video = new File(context.getFilesDir(), "video");
+        Media.made = file;
+        Media.put = null;
+        file.delete();
+        file.createNewFile();
+        Files.write(Media.video.toPath(), film());
+        Robolectric.setupContentProvider(Media.class, "media");
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity m = c.setup().get();
+            Video v = new Video(Uri.parse("content://media/external/video/media/1"), "My film.mp4", 1, "Camera", 1, 1, 1, 1, 1);
+            m.askSeal(v);
+            type("short", "short");
+            assertTrue(dialog().isShowing());
+            type(PASSWORD, "correct house");
+            assertTrue(dialog().isShowing());
+            assertFalse(Sealer.busy());
+            type(PASSWORD, PASSWORD);
+            assertTrue(Sealer.busy());
+            until(() -> !Sealer.busy());
+            assertTrue(message(), message().startsWith("My film.novex"));
+        }
+        assertEquals("My film.novex", Media.put.getAsString("_display_name"));
+        assertEquals("Download/Novex Player", Media.put.getAsString("relative_path"));
+        assertEquals(0, (int) Media.put.getAsInteger("is_pending"));
+        assertArrayEquals("the original is untouched", film(), Files.readAllBytes(Media.video.toPath()));
+        Sealed.unlock(context, uri, PASSWORD);
+        assertArrayEquals(film(), read(0, C.LENGTH_UNSET));
+
+        // Stopped: nothing half made stays
+        Sealer.start(context, Uri.parse("content://media/external/video/media/1"), "My film.mp4", PASSWORD);
+        Sealer.cancel();
+        until(() -> !Sealer.busy());
+        assertFalse(file.exists());
+    }
+}
