@@ -1,6 +1,6 @@
 # Privacy Policy for Novex Player
 
-Effective date: 31 December 2026  
+Effective date: 1 January 2027  
 Developer: Asim Zeeshan Tech Solutions  
 Contact: support@novexhome.online
 
@@ -20,6 +20,7 @@ Videos are changed, moved, renamed, shared or deleted only when you choose it. I
 - your settings;
 - watch history (the position in each video), bookmarks, favorites, playlists, hidden folders, added subtitles;
 - the links you opened with "Network stream";
+- the list of your videos (names, folders, lengths), so that the app opens faster;
 - temporary copies of videos that cannot seek by themselves.
 
 This stays on your phone, except for the Android backup described below. You can switch off and clear the watch history, clear the links and clear the temporary files in Settings > Privacy and storage.
