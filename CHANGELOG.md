@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.4
+
+- The privacy policy can be opened in the app: Settings > About > Privacy policy.
+
 ## 3.10.3
 
 - The app no longer has the permission for the location. To send videos from a phone before Android 13, both phones have to be in the same Wi-Fi, or one in the hotspot of the other. Receiving, and Android 13 and newer, stay as they were.

@@ -1378,6 +1378,8 @@ public class ScreensTest {
     @Test public void aboutOpensTheSourceCode() {
         try (ActivityController<SettingsActivity> c = Robolectric.buildActivity(SettingsActivity.class)) {
             SettingsActivity set = page(c, "About");
+            line(set.findViewById(R.id.rows), "Privacy policy").performClick();
+            assertEquals("https://github.com/Asimnovex6680/novex-player/blob/main/PRIVACY.md", shadowOf(set).getNextStartedActivity().getDataString());
             line(set.findViewById(R.id.rows), "Source code").performClick();
             Intent i = shadowOf(set).getNextStartedActivity();
             assertEquals(Intent.ACTION_VIEW, i.getAction());

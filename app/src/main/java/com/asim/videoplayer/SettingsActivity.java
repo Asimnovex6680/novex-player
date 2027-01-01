@@ -37,6 +37,8 @@ import java.util.function.IntConsumer;
 public class SettingsActivity extends AppCompatActivity {
     /** The source of this app: the GPL wants everyone who gets the app to be able to get it. */
     static final String SOURCE = "https://github.com/Asimnovex6680/novex-player";
+    /** The same address as in the Play Console. Google Play wants it in the app too. */
+    static final String POLICY = SOURCE + "/blob/main/PRIVACY.md";
     static final float[] SPEEDS = {0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f, 4f};
     static final int[] SKIPS = {5, 10, 15, 20, 30, 60};
     static final String[] REPEATS = {"Off", "This video", "Whole list"}; // same order as Player.REPEAT_MODE_*
@@ -308,17 +310,20 @@ public class SettingsActivity extends AppCompatActivity {
         }
         o.section(null);
         o.row(R.drawable.op_play, "Novex Player", "Offline video player without ads or tracking", version, () -> {});
-        o.row(R.drawable.op_link, "Source code", "Free software, GNU General Public License 3.0", null, () -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE)));
-            } catch (ActivityNotFoundException e) {
-                Toast.makeText(this, SOURCE, Toast.LENGTH_LONG).show(); // no browser on this phone
-            }
-        });
+        o.row(R.drawable.op_privacy, "Privacy policy", "Your videos stay on your phone", null, () -> browse(POLICY));
+        o.row(R.drawable.op_link, "Source code", "Free software, GNU General Public License 3.0", null, () -> browse(SOURCE));
         o.row(R.drawable.op_gavel, "Open source licenses", null, null, () -> new AlertDialog.Builder(this).setTitle("Open source licenses")
                 .setMessage("AndroidX and Media3 (ExoPlayer)\nThe Android Open Source Project\nApache License 2.0\n\n"
                         + "Material icons\nGoogle\nApache License 2.0\n\n"
                         + "FFmpeg audio decoders (Jellyfin build for Media3)\nGNU General Public License 3.0").setPositiveButton("OK", null).show());
+    }
+
+    private void browse(String address) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(address)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, address, Toast.LENGTH_LONG).show(); // no browser on this phone
+        }
     }
 
     // ---------------------------------------------------------------- kinds of lines
