@@ -128,7 +128,7 @@ final class Store {
     /** One of the touches on the video: brightness, volume, seek, doubleTap, hold, zoom. */
     boolean touch(String name) { return is("touch " + name, true); }
 
-    boolean pipOnHome() { return is("autoPip", true); }
+    boolean pipOnHome() { return is("homePip", false); }
 
     /** Everything of the settings page back to how it came. What belongs to videos and folders, and the used links, stay. */
     /** One of App.THEMES. */

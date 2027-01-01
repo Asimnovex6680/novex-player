@@ -1,11 +1,11 @@
-<!-- Smaller than the place where it can be touched. -->
-<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetLeft="5dp" android:insetTop="8dp" android:insetRight="5dp" android:insetBottom="8dp">
+<!-- As large as the icons beside it, smaller than the place where it can be touched. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetLeft="6dp" android:insetTop="10dp" android:insetRight="6dp" android:insetBottom="10dp">
     <ripple android:color="#66ffffff">
         <item>
             <shape>
                 <solid android:color="#33000000" />
-                <stroke android:width="1.2dp" android:color="#fff" />
-                <corners android:radius="6dp" />
+                <stroke android:width="0.8dp" android:color="#b3ffffff" />
+                <corners android:radius="4dp" />
             </shape>
         </item>
     </ripple>

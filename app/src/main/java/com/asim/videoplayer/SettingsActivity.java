@@ -161,7 +161,7 @@ public class SettingsActivity extends AppCompatActivity {
         o.section("Leaving the player");
         toggle(R.drawable.op_headphones, "Background audio", "The sound goes on when the screen is off or another app is open", "background", false);
         if (getPackageManager().hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            toggle(R.drawable.op_pip, "Picture-in-picture on Home", "The Home button shrinks the video to a small window. Not used while background audio is on", "autoPip", true);
+            toggle(R.drawable.op_pip, "Picture-in-picture on Home", "The Home button shrinks the video to a small window. Not used while background audio is on", "homePip", false);
         }
     }
 

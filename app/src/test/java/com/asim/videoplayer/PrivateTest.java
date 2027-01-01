@@ -368,6 +368,7 @@ public class PrivateTest {
             assertEquals("1.mkv", ((TextView) p.findViewById(R.id.title)).getText().toString());
             assertNull("not the last video of the library", store.prefs.getString("last", null));
             assertEquals(View.INVISIBLE, p.findViewById(R.id.saveAudioBtn).getVisibility());
+            assertEquals(View.GONE, p.findViewById(R.id.pipBtn).getVisibility());
             p.findViewById(R.id.moreBtn).performClick();
             for (String no : new String[] {"Background audio", "Take screenshot", "Save A-B clip", "Save audio", "Picture-in-picture", "Favorite"}) {
                 ArrayList<View> found = new ArrayList<>();

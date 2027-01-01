@@ -1561,6 +1561,17 @@ public class ScreensTest {
         }
     }
 
+    /** Leaving the app goes to the home screen. The small window has a button of its own. */
+    @Test public void homeIsHome() throws Exception {
+        shadowOf(context.getPackageManager()).setSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE, true);
+        player.play();
+        assertFalse(new Store(context).pipOnHome());
+        a.onUserLeaveHint();
+        assertFalse(a.isInPictureInPictureMode());
+        a.findViewById(R.id.pipBtn).performClick();
+        assertTrue(a.isInPictureInPictureMode());
+    }
+
     @Test public void closingTheSmallWindowIsSilentMakingItBigIsNot() {
         new Store(context).prefs.edit().putBoolean("background", true).apply();
         android.content.res.Configuration c = a.getResources().getConfiguration();

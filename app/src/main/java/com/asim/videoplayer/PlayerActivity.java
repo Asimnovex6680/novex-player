@@ -485,6 +485,8 @@ public class PlayerActivity extends AppCompatActivity {
         click(R.id.nextBtn, this::next);
         click(R.id.rotateBtn, this::rotate);
         click(R.id.aspectBtn, this::nextAspect);
+        click(R.id.pipBtn, this::enterPip);
+        if (!pipSupported()) findViewById(R.id.pipBtn).setVisibility(View.GONE);
         click(R.id.saveAudioBtn, () -> {
             if (Build.VERSION.SDK_INT < 29 || !canSaveAudio()) return;
             if (Saver.busy()) osd("Still saving. To stop it: More options > Stop saving");
@@ -587,7 +589,7 @@ public class PlayerActivity extends AppCompatActivity {
                 else if (session != null) PlaybackService.detach(session);
                 updatePipParams();
                 break;
-            case "autoPip":
+            case "homePip":
                 updatePipParams();
                 break;
             case "maxVolume":
@@ -1577,7 +1579,10 @@ public class PlayerActivity extends AppCompatActivity {
         controls.setVisibility(show ? View.VISIBLE : View.GONE);
         goImmersive();
         SubtitleView subs = playerView.getSubtitleView();
-        if (subs != null) subs.setTranslationY(show && SubtitleLook.place(store.prefs) < 35 ? -90 * getResources().getDisplayMetrics().density : 0); // above the buttons
+        if (subs != null) { // above the seek bar
+            float covered = findViewById(R.id.bottomBar).getPaddingBottom() + 96 * getResources().getDisplayMetrics().density;
+            subs.setTranslationY(show ? Math.min(0, subs.getHeight() * SubtitleLook.place(store.prefs) / 100f - covered) : 0);
+        }
         if (show && exo != null && !scrubbing) showTime(position());
     }
 
@@ -1933,7 +1938,6 @@ public class PlayerActivity extends AppCompatActivity {
         boolean many = exo.getMediaItemCount() > 1, picture = exo.getVideoSize().width > 0;
         o.section("Quick settings");
         o.toggle(R.drawable.op_timer, "Duration", "Times and seek bar", !store.hideTimes(), on -> toggleTimes());
-        if (pipSupported()) o.row(R.drawable.op_pip, "Picture-in-picture", "Small window over other apps", null, this::enterPip);
         if (many) o.toggle(R.drawable.op_next, "Autoplay next video", null, autoNext(), on -> store.set("autoNext", on));
         if (!secret()) o.toggle(R.drawable.op_headphones, "Background audio", null, store.is("background", false), on -> store.set("background", on));
 
@@ -2401,7 +2405,7 @@ public class PlayerActivity extends AppCompatActivity {
             float r = Util.clamp(ratio(), 0.42f, 2.38f); // Android refuses others
             b.setAspectRatio(new Rational((int) (r * 1000), 1000));
         }
-        // Home button: small window, unless the user chose sound in the background.
+        // The Home button goes home. Only who wants it in the settings gets the small window there, unless there is sound in the background.
         if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(wantsToPlay() && store.pipOnHome() && !background());
         return b.build();
     }

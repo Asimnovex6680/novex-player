@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.10.2
+
+- The Home button goes straight to the home screen. The small window only opens with its own button, above the end of the seek bar. (Settings can bring the old way back.)
+- Subtitles move up just as far as the buttons need.
+- "Save audio" is as large as the icons beside it.
+
 ## 3.10.1
 
 - The buttons of the phone (back, home, recent) appear together with those of the player, also in full screen. With a wide video on an upright phone they always stay.
