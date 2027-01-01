@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.1
+
+- The buttons of the phone (back, home, recent) appear together with those of the player, also in full screen. With a wide video on an upright phone they always stay.
+- The controls are higher up still, and "Save audio" is smaller.
+
 ## 3.10.0
 
 - The seek bar and the buttons under the video are higher up, away from the edge of the screen.

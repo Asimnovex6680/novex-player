@@ -173,6 +173,7 @@ public class PlayerActivity extends AppCompatActivity {
     private volatile Runnable frameShown; // while single pictures are looked at
     private String saving = "";
     private String keeping; // the last video that Novex was asked to keep
+    private int edge; // the height of the phone's own buttons, or of its gesture line
     private boolean guarded; // a Novex-only video is open: no way for its picture or sound out of the app
     private long sentTo = C.TIME_UNSET, wantedAt; // see place()
     private long credits, tickedAt = -1; // how long before the end the next video starts, and where the last tick was
@@ -468,8 +469,11 @@ public class PlayerActivity extends AppCompatActivity {
 
         // Keep the buttons clear of the camera hole. The system bars are hidden, so they take no room.
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.safeArea), (v, in) -> {
-            Insets i = in.getInsets(WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.systemBars());
-            v.setPadding(i.left, i.top, i.right, i.bottom);
+            // Also while the bars of the phone are hidden: they come together with our buttons, which would jump
+            Insets i = Insets.max(in.getInsets(WindowInsetsCompat.Type.displayCutout()), in.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()));
+            v.setPadding(i.left, i.top, i.right, 0);
+            edge = i.bottom;
+            liftControls();
             return in;
         });
 
@@ -1571,6 +1575,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (show && (inPip || gestures.locked)) return;
         if (!show) handler.removeCallbacks(hideControls);
         controls.setVisibility(show ? View.VISIBLE : View.GONE);
+        goImmersive();
         SubtitleView subs = playerView.getSubtitleView();
         if (subs != null) subs.setTranslationY(show && SubtitleLook.place(store.prefs) < 35 ? -90 * getResources().getDisplayMetrics().density : 0); // above the buttons
         if (show && exo != null && !scrubbing) showTime(position());
@@ -1614,17 +1619,17 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
-    /** Full screen, except for a wide video on an upright phone: there is room, so the time and the buttons of the phone stay. */
+    /**
+     * The time and the buttons of the phone (back, home, recent) come and go with our own, so that a tap is enough to leave.
+     * With a wide video on an upright phone they stay: there is room.
+     */
     private void goImmersive() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-        if (exo == null || ratio() <= 1 || getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
-            c.hide(WindowInsetsCompat.Type.systemBars());
-            return;
-        }
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); // from the theme
-        c.show(WindowInsetsCompat.Type.systemBars());
+        boolean room = exo != null && ratio() > 1 && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+        if (room || controls == null || controls.getVisibility() == View.VISIBLE) c.show(WindowInsetsCompat.Type.systemBars());
+        else c.hide(WindowInsetsCompat.Type.systemBars());
     }
 
     // ---------------------------------------------------------------- dialogs
@@ -1657,9 +1662,11 @@ public class PlayerActivity extends AppCompatActivity {
 
     /** At the very edge the buttons are hard to reach. An upright phone has a lot of room under them, a turned one only a little. */
     private void liftControls() {
-        int up = (int) Util.clamp(getResources().getConfiguration().screenHeightDp * 0.06f, 8, 52);
         float dp = getResources().getDisplayMetrics().density;
+        int tall = getResources().getConfiguration().screenHeightDp;
+        int up = (int) Math.max(tall < 500 ? tall * 0.07f : Math.min(tall * 0.11f, 92), edge / dp + 8);
         View bar = findViewById(R.id.bottomBar), shade = findViewById(R.id.bottomShade);
+        if (bar.getPaddingBottom() == (int) (up * dp)) return;
         bar.setPadding(bar.getPaddingLeft(), 0, bar.getPaddingRight(), (int) (up * dp));
         shade.getLayoutParams().height = (int) ((144 + up) * dp);
         shade.requestLayout();

@@ -34,7 +34,9 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.util.ReflectionHelpers;
 
 /** A film without an index: the player cannot jump in it before it is repaired. */
 @RunWith(RobolectricTestRunner.class)
@@ -108,6 +110,24 @@ public class SeekFixerTest {
             File whole = new File(context.getFilesDir(), "stopped." + k);
             Files.write(whole.toPath(), film());
             assertFalse("cancelled", SeekIndex.make(context, Uri.fromFile(whole), null, n -> false));
+        }
+    }
+
+    /** Back, home and recent of the phone come and go with our buttons. (The fake decoder tells no size, so not when there is room for them.) */
+    @Test public void buttonsOfThePhone() throws Exception {
+        File f = new File(context.getFilesDir(), "bars.mp4");
+        try (InputStream in = getClass().getResourceAsStream("/sound.mp4")) { Files.write(f.toPath(), in.readAllBytes()); }
+        for (String way : new String[] {"land", "port"}) {
+            RuntimeEnvironment.setQualifiers("+" + way);
+            ActivityController<PlayerActivity> c = Robolectric.buildActivity(PlayerActivity.class, new Intent(Intent.ACTION_VIEW, Uri.fromFile(f))).setup();
+            PlayerActivity a = c.get();
+            for (boolean show : new boolean[] {true, false, true}) {
+                ReflectionHelpers.callInstanceMethod(PlayerActivity.class, a, "setControls", ReflectionHelpers.ClassParameter.from(boolean.class, show));
+                int shown = ReflectionHelpers.callInstanceMethod(a.getWindow().getInsetsController(), "getRequestedVisibleTypes");
+                int buttons = android.view.WindowInsets.Type.navigationBars();
+                assertEquals(way + show, show, (shown & buttons) != 0);
+            }
+            c.pause().stop().destroy();
         }
     }
 
