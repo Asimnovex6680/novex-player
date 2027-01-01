@@ -2,13 +2,23 @@ package com.asim.videoplayer;
 
 import android.content.ContentResolver;
 import android.content.ContentUris;
+import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
 import androidx.annotation.RequiresApi;
+import java.io.BufferedInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -53,6 +63,60 @@ final class Library {
     static List<Video> load(ContentResolver cr) {
         places = places(cr);
         return tellApart(read(cr, MediaStore.Video.Media.DATE_ADDED, null), places);
+    }
+
+    // ---------------------------------------------------------------- the last list: the app opens with it, and not with an empty screen
+
+    private static final int FORMAT = 1;
+    private static byte[] kept; // what the file holds
+
+    private static File file(Context c) { return new File(c.getCacheDir(), "library"); } // not in a backup
+
+    static synchronized void remember(Context c, List<Video> videos) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(bytes)) {
+            out.writeInt(FORMAT);
+            out.writeInt(videos.size());
+            for (Video v : videos) {
+                out.writeUTF(v.uri.toString());
+                out.writeUTF(v.name);
+                out.writeUTF(v.folder);
+                for (long n : new long[] {v.folderId, v.duration, v.size, v.date}) out.writeLong(n);
+                out.writeInt(v.width);
+                out.writeInt(v.height);
+            }
+            if (Arrays.equals(kept, bytes.toByteArray()) && file(c).exists()) return;
+            File part = new File(c.getCacheDir(), "library.part");
+            try (FileOutputStream f = new FileOutputStream(part)) {
+                bytes.writeTo(f);
+            }
+            if (part.renameTo(file(c))) kept = bytes.toByteArray();
+        } catch (IOException e) {
+            // then the next start is a little slower
+        }
+    }
+
+    /** Quick enough for the main thread. Some may be gone by now: {@link #load} follows. */
+    static synchronized List<Video> remembered(Context c) {
+        List<Video> out = new ArrayList<>();
+        try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(file(c)), 1 << 16))) {
+            if (in.readInt() != FORMAT) return out;
+            for (int n = in.readInt(); n > 0; n--) {
+                Uri uri = Uri.parse(in.readUTF());
+                String name = in.readUTF(), folder = in.readUTF();
+                long id = in.readLong(), duration = in.readLong(), size = in.readLong(), date = in.readLong();
+                out.add(new Video(uri, name, id, folder, duration, size, date, in.readInt(), in.readInt()));
+            }
+        } catch (IOException | RuntimeException e) {
+            return new ArrayList<>(); // the first start, or Android has emptied the cache
+        }
+        return out;
+    }
+
+    /** What goes into the private folder must not be seen again, not even for a moment. */
+    static synchronized void forget(Context c) {
+        file(c).delete();
+        kept = null;
     }
 
     @SuppressWarnings("deprecation")

@@ -222,6 +222,8 @@ public class MainActivity extends AppCompatActivity {
         tabs = findViewById(R.id.tabs);
         foldersTab = findViewById(R.id.foldersTab);
         videosTab = findViewById(R.id.videosTab);
+        foldersTab.setSelected(folders()); // from the first moment on
+        videosTab.setSelected(!folders());
         foldersTab.setOnClickListener(v -> asFolders(true));
         videosTab.setOnClickListener(v -> asFolders(false));
         bottom = findViewById(R.id.bottom);
@@ -259,7 +261,8 @@ public class MainActivity extends AppCompatActivity {
             openFolder = state.getLong("folder");
             openFolderName = state.getString("folderName", "");
         }
-        if (!allowed() && state == null) askPermission();
+        if (allowed()) found = Library.remembered(this);
+        else if (state == null) askPermission();
     }
 
     @Override protected void onStart() {
@@ -275,8 +278,10 @@ public class MainActivity extends AppCompatActivity {
         adapter.hideTimes(store.hideTimes());
         applyGrid();
         withoutHidden();
-        if (dirty || !loaded || access != access()) load(); // the permission may have been changed in the settings
-        else show(false); // refresh the watched bars after coming back from the player
+        if (dirty || !loaded || access != access()) { // the permission may have been changed in the settings
+            load();
+            if (!loaded && !all.isEmpty()) show(false); // as it was the last time, until the phone has been read
+        } else show(false); // refresh the watched bars after coming back from the player
     }
 
     @Override protected void onResume() {
@@ -376,6 +381,7 @@ public class MainActivity extends AppCompatActivity {
         thumbs.retryBroken();
         io.execute(() -> {
             List<Video> v = new Novex(this).library(ok);
+            if (ok) Library.remember(this, v);
             handler.post(() -> {
                 found = v;
                 withoutHidden();

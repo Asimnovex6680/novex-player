@@ -24,7 +24,7 @@ final class Thumbs {
     private final Context context;
     private final ContentResolver cr;
     private final Set<Uri> broken = ConcurrentHashMap.newKeySet(); // do not try these on every scroll
-    private final ExecutorService pool = Executors.newFixedThreadPool(2);
+    private final ExecutorService pool = Executors.newFixedThreadPool(Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() / 2)));
     private final Handler main = new Handler(Looper.getMainLooper());
     private final LruCache<Uri, Bitmap> cache =
             new LruCache<Uri, Bitmap>((int) Math.min(32L << 20, Runtime.getRuntime().maxMemory() / 8)) {

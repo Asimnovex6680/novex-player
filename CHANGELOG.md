@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.9.5
+
+- The app opens with the list of the last time, and not with an empty screen. What has changed on the phone since then follows a moment later.
+- "Folders" or "All videos" is marked from the first moment on, and pictures come faster.
+
 ## 3.9.4
 
 - Novex-only videos are found by themselves, wherever they lie on the phone: in "Novex videos", and nowhere else in the library. Only the usual permission for videos is needed.

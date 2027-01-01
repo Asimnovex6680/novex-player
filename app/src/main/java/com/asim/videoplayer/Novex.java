@@ -308,7 +308,8 @@ final class Novex {
     /** Every video for the library. To Android ours are broken videos, wherever they lie: here they leave their folders for "Novex videos". */
     List<Video> library(boolean allowed) {
         Map<Uri, String> files = new LinkedHashMap<>();
-        if (Build.VERSION.SDK_INT >= 29) ours(files); // these need no permission
+        Store store = new Store(context);
+        if (Build.VERSION.SDK_INT >= 29 && !store.is("newNames", false) && ours(files)) store.set("newNames", true); // once: it takes a while on a full phone
         List<Video> all = allowed ? Library.load(context.getContentResolver()) : new ArrayList<>();
         all.removeIf(v -> {
             if (v.duration > 0 && !v.name.toLowerCase(Locale.ROOT).contains(Sealed.OLD) || number(v.uri, v.size).isEmpty()) return false;
@@ -352,9 +353,10 @@ final class Novex {
         }
     }
 
-    /** The files of this app. Those from before 3.9.4 get the new ending, or they would be lost as soon as a file manager moves them. */
+    /** The files of this app. Those from before 3.9.4 get the new ending, or they would be lost as soon as a file manager moves them. False when that did not work for all. */
     @RequiresApi(29)
-    private void ours(Map<Uri, String> files) {
+    private boolean ours(Map<Uri, String> files) {
+        boolean good = true;
         ContentResolver cr = context.getContentResolver();
         String[] cols = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.SIZE};
         try (Cursor c = cr.query(MediaStore.Files.getContentUri("external"), cols, MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[] {"%" + Sealed.OLD}, null)) {
@@ -365,14 +367,15 @@ final class Novex {
                 files.put(uri, name);
                 if (number(uri, c.getLong(3)).isEmpty()) continue;
                 try {
-                    cr.update(uri, named(Sealed.plain(name)), null, null);
+                    good &= cr.update(uri, named(Sealed.plain(name)), null, null) > 0;
                 } catch (RuntimeException e) {
-                    // it keeps the old one
+                    good = false;
                 }
             }
         } catch (RuntimeException e) {
-            // then only the ones we know
+            return false; // then only the ones we know
         }
+        return good;
     }
 
     private static ContentValues named(String name) {

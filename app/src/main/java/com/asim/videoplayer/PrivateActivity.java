@@ -500,6 +500,7 @@ public class PrivateActivity extends AppCompatActivity {
     }
 
     private void moveIn(List<Uri> uris) {
+        Library.forget(this);
         work("Moving to the private folder", () -> {
             Set<Uri> wanted = new HashSet<>(uris);
             List<Video> all = Library.load(getContentResolver());

@@ -392,12 +392,14 @@ public class SealedTest {
         static final java.util.Map<String, File> files = new java.util.HashMap<>(); // by their number
         static boolean foreign; // may not be deleted without asking
         static String asked;
+        static java.util.concurrent.CountDownLatch slow; // the phone takes its time
 
         static void reset() {
             own = videos = new Object[0][];
             files.clear();
             foreign = false;
             asked = null;
+            slow = null;
         }
 
         @Override public boolean onCreate() { return true; }
@@ -410,6 +412,11 @@ public class SealedTest {
         @Override public android.database.Cursor query(Uri u, String[] cols, String s, String[] args, String o) {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             if (cols != null && cols.length == 4) for (Object[] r : own) c.addRow(r);
+            try {
+                if (slow != null && cols != null && cols.length == 9) slow.await();
+            } catch (InterruptedException e) {
+                return c;
+            }
             if (cols != null && cols.length == 9) for (Object[] r : videos) c.addRow(r);
             return c;
         }
@@ -487,6 +494,39 @@ public class SealedTest {
             until(() -> Media.asked != null);
             assertEquals("create_delete_request content://media/external/video/media/31", Media.asked);
         }
+    }
+
+    @Test public void opensWithTheLastList() throws Exception {
+        Robolectric.setupContentProvider(Media.class, "media");
+        shadowOf((android.app.Application) context).grantPermissions(android.Manifest.permission.READ_MEDIA_VIDEO);
+        Media.videos = new Object[][] {video(41, "One.mp4", 1000), video(42, "Two.mp4", 1000)};
+        assertTrue(Library.remembered(context).isEmpty());
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) {
+            RowAdapter l = (RowAdapter) ((androidx.recyclerview.widget.RecyclerView) c.setup().get().findViewById(R.id.list)).getAdapter();
+            assertTrue(c.get().findViewById(R.id.foldersTab).isSelected());
+            until(() -> l.getItemCount() == 1 && l.getCurrentList().get(0).count == 2);
+        }
+        Media.videos = new Object[][] {video(42, "Two.mp4", 1000)}; // one was deleted meanwhile
+        Media.slow = new java.util.concurrent.CountDownLatch(1);
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) {
+            RowAdapter l = (RowAdapter) ((androidx.recyclerview.widget.RecyclerView) c.setup().get().findViewById(R.id.list)).getAdapter();
+            assertEquals("at once", 1, l.getItemCount());
+            assertEquals(2, l.getCurrentList().get(0).count);
+            assertEquals("Somewhere", l.getCurrentList().get(0).video.folder);
+            Media.slow.countDown();
+            until(() -> l.getCurrentList().get(0).count == 1);
+        }
+        Library.forget(context);
+        assertTrue(Library.remembered(context).isEmpty());
+        Files.write(new File(context.getCacheDir(), "library").toPath(), new byte[] {0, 0, 0, 1, 0, 0, 0, 9, 1});
+        assertTrue("half a file", Library.remembered(context).isEmpty());
+
+        List<Video> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 5000; i++) many.add(new Video(Uri.parse("content://media/external/video/media/" + i), "A video with a name " + i + ".mp4", i % 50, "Folder " + i % 50, i, i, i, 1920, 1080));
+        Library.remember(context, many);
+        long start = System.nanoTime();
+        assertEquals(5000, Library.remembered(context).size());
+        System.out.println("5000 remembered videos read in " + (System.nanoTime() - start) / 1_000_000 + " ms");
     }
 
     private static Object[] video(long id, String name, long duration) { return new Object[] {id, name, 5L, "Somewhere", duration, 1000L, 1L, 0, 0}; }
