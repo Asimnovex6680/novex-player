@@ -38,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Random;
 import java.util.function.BooleanSupplier;
 import org.junit.After;
@@ -59,6 +60,7 @@ public class SealedTest {
     private final Uri uri = Uri.fromFile(file);
 
     @Before public void before() {
+        Media.reset();
         Sealed.forget();
         Sealed.appKey = new byte[32];
         Sealed.appKey[3] = 7;
@@ -352,7 +354,7 @@ public class SealedTest {
             shadowOf(getMainLooper()).idle();
             until(() -> !Copier.busy());
             assertArrayEquals("still encrypted", closed, Files.readAllBytes(Media.made.toPath()));
-            assertEquals("Other.novex", Media.put.getAsString("_display_name"));
+            assertEquals("Other.novex.mp4", Media.put.getAsString("_display_name"));
             assertEquals("Download/Novex Player", Media.put.getAsString("relative_path"));
             Video out = novex.list().get(0);
             assertEquals(now, out.uri.toString());
@@ -364,7 +366,7 @@ public class SealedTest {
             m.videoMenu(out);
             assertNull("is out already", row("Move to Download"));
             row("Details").performClick();
-            until(() -> ShadowDialog.getLatestDialog() instanceof AlertDialog && message().startsWith("Location: Phone / Download / Novex Player\nFile: Other.novex"));
+            until(() -> ShadowDialog.getLatestDialog() instanceof AlertDialog && message().startsWith("Location: Phone / Download / Novex Player\nFile: Other.novex.mp4"));
         }
         assertTrue(novex.delete(novex.list().get(0)));
         assertTrue(novex.list().isEmpty());
@@ -386,193 +388,133 @@ public class SealedTest {
         static File video, made, novex; // the last one only where both kinds are made
         static ContentValues put;
         static Object[][] own = {}; // files of this app: number, name, folder, size
+        static Object[][] videos = {}; // all on the phone, as Library reads them
+        static final java.util.Map<String, File> files = new java.util.HashMap<>(); // by their number
+        static boolean foreign; // may not be deleted without asking
+        static String asked;
+
+        static void reset() {
+            own = videos = new Object[0][];
+            files.clear();
+            foreign = false;
+            asked = null;
+        }
 
         @Override public boolean onCreate() { return true; }
         @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws java.io.FileNotFoundException {
+            int number = Integer.parseInt(u.getLastPathSegment());
+            if (number > 20 && !files.containsKey("" + number)) throw new java.io.FileNotFoundException();
+            if (number > 20) return ParcelFileDescriptor.open(files.get("" + number), ParcelFileDescriptor.parseMode(mode));
             return ParcelFileDescriptor.open(u.getPath().endsWith("/10") ? novex : u.getPath().contains("downloads") ? made : video, ParcelFileDescriptor.parseMode(mode));
         }
         @Override public android.database.Cursor query(Uri u, String[] cols, String s, String[] args, String o) {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             if (cols != null && cols.length == 4) for (Object[] r : own) c.addRow(r);
+            if (cols != null && cols.length == 9) for (Object[] r : videos) c.addRow(r);
             return c;
         }
         @Override public String getType(Uri u) { return null; }
         @Override public Uri insert(Uri u, ContentValues v) {
-            if (novex != null && v.getAsString("_display_name").endsWith(".novex")) return Uri.parse("content://media/external/downloads/10");
+            if (novex != null && v.getAsString("_display_name").endsWith(".novex.mp4")) return Uri.parse("content://media/external/downloads/10");
             put = new ContentValues(v);
             return Uri.parse("content://media/external/downloads/9");
         }
-        @Override public int delete(Uri u, String s, String[] args) { return made.delete() ? 1 : 0; }
+        @Override public android.os.Bundle call(String method, String arg, android.os.Bundle in) {
+            android.content.ClipData d = in.getParcelable("clip_data");
+            asked = method + " " + d.getItemAt(0).getUri();
+            android.os.Bundle out = new android.os.Bundle();
+            out.putParcelable("result", android.app.PendingIntent.getActivity(getContext(), 0, new Intent("x"), android.app.PendingIntent.FLAG_IMMUTABLE));
+            return out;
+        }
+        @Override public int delete(Uri u, String s, String[] args) { if (foreign) throw new SecurityException(); return made.delete() ? 1 : 0; }
         @Override public int update(Uri u, ContentValues v, String s, String[] args) {
             if (!u.getPath().endsWith("/10")) put.putAll(v);
             return 1;
         }
     }
 
-    /** The folders of the phone, as Android's file picker shows them. Numbers of documents are paths below "root". */
-    public static class Documents extends android.content.ContentProvider {
-        static File root;
-
-        private static File at(Uri u) { return new File(root, android.provider.DocumentsContract.getDocumentId(u).substring("primary:".length())); }
-        @Override public boolean onCreate() { return true; }
-        @Override public ParcelFileDescriptor openFile(Uri u, String mode) throws java.io.FileNotFoundException { return ParcelFileDescriptor.open(at(u), ParcelFileDescriptor.parseMode(mode)); }
-        @Override public android.database.Cursor query(Uri u, String[] cols, String s, String[] args, String o) {
-            android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
-            String id = android.provider.DocumentsContract.getDocumentId(u);
-            if (cols.length == 1) {
-                c.addRow(new Object[] {at(u).getName()});
-                return c;
-            }
-            File[] in = at(u).listFiles();
-            if (in != null) for (File f : in) c.addRow(new Object[] {id + "/" + f.getName(), f.getName(), f.isDirectory() ? "vnd.android.document/directory" : "application/octet-stream"});
-            return c;
-        }
-        @Override public android.os.Bundle call(String method, String arg, android.os.Bundle in) {
-            Uri u = in.getParcelable("uri");
-            android.os.Bundle out = new android.os.Bundle();
-            if (method.equals("android:deleteDocument")) at(u).delete();
-            if (method.equals("android:renameDocument")) {
-                File now = new File(at(u).getParentFile(), in.getString("_display_name"));
-                at(u).renameTo(now);
-                String id = android.provider.DocumentsContract.getDocumentId(u);
-                out.putParcelable("uri", android.provider.DocumentsContract.buildDocumentUriUsingTree(u, id.substring(0, id.lastIndexOf('/') + 1) + now.getName()));
-            }
-            return out;
-        }
-        @Override public String getType(Uri u) { return null; }
-        @Override public Uri insert(Uri u, ContentValues v) { return null; }
-        @Override public int delete(Uri u, String s, String[] args) { return 0; }
-        @Override public int update(Uri u, ContentValues v, String s, String[] args) { return 0; }
-    }
-
-    @Test public void findsThemInFolders() throws Exception {
-        Media.own = new Object[0][];
+    @Test public void findsThemWhereverTheyAre() throws Exception {
         Robolectric.setupContentProvider(Media.class, "media");
-        Robolectric.setupContentProvider(Documents.class, "com.android.externalstorage.documents");
-        Documents.root = new File(context.getFilesDir(), "phone");
-        File deep = new File(Documents.root, "Films/Drama/Old");
-        assertTrue(deep.mkdirs());
-        byte[] free = seal(film(), null), locked = seal(film(), PASSWORD);
-        File one = new File(deep, "One.novex"), two = new File(Documents.root, "Films/Two.NOVEX");
-        Files.write(one.toPath(), free);
-        Files.write(two.toPath(), locked);
-        Files.write(new File(deep, "Same again.novex").toPath(), free);
-        Files.write(new File(deep, "not one of ours.novex").toPath(), new byte[100]);
-        Files.write(new File(deep, "film.mp4").toPath(), film());
-
+        File a = new File(context.getFilesDir(), "1"), b = new File(context.getFilesDir(), "2"), c = new File(context.getFilesDir(), "3");
+        Files.write(a.toPath(), seal(film(), null));
+        Files.write(b.toPath(), seal(film(), PASSWORD));
+        Files.write(c.toPath(), film());
+        Media.files.put("21", a);
+        Media.files.put("22", b);
+        Media.files.put("23", a);
+        Media.files.put("24", c);
+        Media.files.put("25", c);
+        Media.videos = new Object[][] {video(21, "One.novex.mp4", 0), video(22, "VID-1.mp4", 0), video(23, "One.novex (1).mp4", 0), video(24, "broken.mp4", 0), video(25, "my.novex.trip.mp4", 5000)};
         Novex novex = new Novex(context);
-        assertEquals("nothing was allowed yet", 0, novex.find());
-        Uri tree = android.provider.DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Films");
-        assertFalse(Novex.allow(context, android.provider.DocumentsContract.buildTreeDocumentUri("some.cloud", "x")));
-        assertTrue(Novex.allow(context, tree));
-        assertEquals("Phone/Films", Novex.folderName(Novex.folders(context).get(0)));
-        assertEquals("each video once", 2, novex.find());
-        assertEquals("nothing new", 0, novex.find());
-        java.util.Map<String, Video> list = new java.util.HashMap<>();
-        for (Video v : novex.list()) list.put(v.name, v);
-        Video secret = list.get("Two"), open = list.containsKey("One") ? list.get("One") : list.get("Same again");
-        assertTrue(Novex.here(context, secret.uri));
-        assertEquals("Phone/Films", novex.where(secret)[0]);
-        assertEquals("Two.NOVEX", novex.where(secret)[1]);
-        assertEquals("Phone/Films/Drama/Old", novex.where(open)[0]);
-        assertEquals("nothing known without the password", 0, secret.duration);
-        novex.learn(secret.uri, 5000, 640, 360);
+        java.util.Map<String, Video> got = new java.util.TreeMap<>();
+        for (Video v : novex.library(true)) got.put(v.folderId == Library.NOVEX ? "novex " + v.name : v.name, v);
+        assertEquals("each once, others stay", "[broken.mp4, my.novex.trip.mp4, novex One, novex VID-1]", got.keySet().toString());
+        Video locked = got.get("novex VID-1");
+        assertEquals("nothing known without the password", 0, locked.duration);
+        novex.learn(locked.uri, 5000, 640, 360);
         until(() -> novex.list().stream().anyMatch(v -> v.duration == 5000));
+        assertTrue(Novex.here(context, locked.uri));
+        assertFalse(Novex.here(context, got.get("broken.mp4").uri));
 
-        Store store = new Store(context);
-        store.savePosition(secret.uri.toString(), 600_000, 1_200_000);
-        File moved = new File(deep, "Two.novex"); // with a file manager
-        assertTrue(two.renameTo(moved));
-        assertEquals("the same video in another place", 1, novex.find());
-        Video now = novex.list().stream().filter(v -> v.name.equals("Two")).findFirst().get();
-        assertEquals("Phone/Films/Drama/Old", novex.where(now)[0]);
-        assertEquals(5000, now.duration);
-        assertEquals(600_000, store.resumeFrom(now.uri.toString()), 1000);
+        Store store = new Store(context); // a file manager moves it: for Android that may be a new file
+        store.savePosition(locked.uri.toString(), 600_000, 1_200_000);
+        store.setFavourite(locked.uri.toString(), true);
+        Media.files.put("31", Media.files.remove("22"));
+        Media.videos = new Object[][] {video(31, "VID-1.mp4", 0)};
+        Media.files.remove("21");
+        Media.files.remove("23");
+        List<Video> now = novex.library(true);
+        assertEquals("the other one was deleted", 1, now.size());
+        assertEquals("content://media/external/video/media/31", now.get(0).uri.toString());
+        assertEquals(5000, now.get(0).duration);
+        assertEquals(600_000, store.resumeFrom(now.get(0).uri.toString()), 1000);
+        assertTrue(store.favourite(now.get(0).uri.toString()));
 
-        novex.rename(now, "Three");
-        assertTrue(new File(deep, "Three.novex").exists());
-        now = novex.list().stream().filter(v -> v.name.equals("Three")).findFirst().get();
-        assertEquals("Three.novex", novex.where(now)[1]);
-        assertEquals(0, novex.find());
-        assertTrue(novex.delete(now));
-        assertFalse(new File(deep, "Three.novex").exists());
-        assertEquals(1, novex.list().size());
-
-        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) { // one that comes while the app is open
-            MainActivity m = c.setup().get();
+        // Nothing but the permission, and no question
+        shadowOf((android.app.Application) context).grantPermissions(android.Manifest.permission.READ_MEDIA_VIDEO);
+        try (ActivityController<MainActivity> ctl = Robolectric.buildActivity(MainActivity.class)) {
+            ShadowDialog.reset();
+            MainActivity m = ctl.setup().get();
             androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
-            Files.write(two.toPath(), locked);
-            m.findViewById(R.id.menuBtn).performClick();
-            row("Find Novex videos").performClick();
-            row("Look again").performClick();
-            until(() -> l.getAdapter().getItemCount() > 0 && ((RowAdapter) l.getAdapter()).getCurrentList().get(0).count == 2);
+            until(() -> l.getAdapter().getItemCount() > 0);
+            assertEquals(Library.NOVEX, ((RowAdapter) l.getAdapter()).getCurrentList().get(0).video.folderId);
+            assertNull(ShadowDialog.getLatestDialog());
+
+            Media.foreign = true; // it belongs to the file manager: Android asks
+            m.videoMenu(now.get(0));
+            row("Delete").performClick();
+            dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            until(() -> Media.asked != null);
+            assertEquals("create_delete_request content://media/external/video/media/31", Media.asked);
         }
-        Novex.forgetFolder(context, tree);
-        assertTrue(Novex.folders(context).isEmpty());
     }
 
-    @Test public void asksWhereALostOneIs() throws Exception {
-        Media.own = new Object[0][];
-        Robolectric.setupContentProvider(Media.class, "media");
-        Robolectric.setupContentProvider(Documents.class, "com.android.externalstorage.documents");
-        Documents.root = new File(context.getFilesDir(), "phone");
-        File films = new File(Documents.root, "Films"), before = new File(films, "One.novex"), after = new File(Documents.root, "One.novex");
-        assertTrue(films.mkdirs());
-        Files.write(before.toPath(), seal(film(), null));
-        Novex novex = new Novex(context);
-        assertTrue(Novex.allow(context, android.provider.DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Films")));
-        assertEquals(1, novex.find());
-        assertTrue(novex.lost().isEmpty());
-        Store store = new Store(context);
-        store.savePosition(novex.list().get(0).uri.toString(), 600_000, 1_200_000);
+    private static Object[] video(long id, String name, long duration) { return new Object[] {id, name, 5L, "Somewhere", duration, 1000L, 1L, 0, 0}; }
 
-        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class);
-        MainActivity m = c.setup().get();
-        androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
-        until(() -> l.getAdapter().getItemCount() > 0);
-        ShadowDialog.reset();
-        c.pause().stop();
-        assertTrue(before.renameTo(after)); // where no folder may be chosen
-        c.restart().start().resume();
-        until(() -> ShadowDialog.getLatestDialog() != null);
-        assertTrue(message(), message().startsWith("\"One\" is not in the old place"));
-        until(() -> novex.lost().isEmpty()); // asked once
-        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
-        shadowOf(getMainLooper()).idle();
-        org.robolectric.shadows.ShadowActivity.IntentForResult asked = shadowOf(m).getNextStartedActivityForResult();
-        while (!Intent.ACTION_OPEN_DOCUMENT.equals(asked.intent.getAction())) asked = shadowOf(m).getNextStartedActivityForResult(); // the permission first
-        Uri chosen = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:One.novex");
-        shadowOf(m).receiveResult(asked.intent, android.app.Activity.RESULT_OK, new Intent().setData(chosen));
-        until(() -> !novex.list().isEmpty());
-        Video v = novex.list().get(0);
-        assertEquals(chosen, v.uri);
-        assertEquals("One", v.name);
-        assertEquals("Phone", novex.where(v)[0]);
-        assertEquals("One.novex", novex.where(v)[1]);
-        assertTrue(Novex.here(context, chosen));
-        until(() -> store.resumeFrom(chosen.toString()) > 0); // written right after the address
-        assertEquals("goes on where it was", 600_000, store.resumeFrom(chosen.toString()), 1000);
-        assertEquals("chosen twice", 1, novex.add(Arrays.asList(chosen)));
-        Files.write(new File(Documents.root, "other.novex").toPath(), new byte[100]);
-        assertEquals(0, novex.add(Arrays.asList(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:other.novex"))));
-        assertTrue(after.delete());
-        assertEquals("lost once more", 1, novex.lost().size());
-        c.pause().stop().destroy();
-    }
-
-    @Test public void findsItsOwnAfterTheyWereMoved() throws Exception {
+    @Test public void oldOnesGetTheNewName() throws Exception {
         Robolectric.setupContentProvider(Media.class, "media");
         Media.video = new File(context.getFilesDir(), "moved");
         Files.write(Media.video.toPath(), seal(film(), null));
+        Media.put = new ContentValues();
         Media.own = new Object[][] {{7L, "Mine.novex", "Movies/Drama/", 1L}, {8L, "x.novex.txt", "Download/", 1L}};
         Novex novex = new Novex(context);
         Uri now = Uri.parse("content://media/external/file/7");
         assertFalse("not known yet", Novex.here(context, now));
-        assertEquals(1, novex.find());
-        assertEquals("Mine", novex.list().get(0).name);
-        assertEquals(now, novex.list().get(0).uri);
+        List<Video> all = novex.library(false);
+        assertEquals(1, all.size());
+        assertEquals("Mine", all.get(0).name);
+        assertEquals(now, all.get(0).uri);
         assertTrue(Novex.here(context, now));
-        Media.own = new Object[0][];
+        assertEquals("Mine.novex.mp4", Media.put.getAsString("_display_name"));
+        assertEquals("video/mp4", Media.put.getAsString("mime_type"));
+    }
+
+    @Test public void namesWithoutTheEnding() {
+        assertEquals("Film", Sealed.plain("Film.novex.mp4"));
+        assertEquals("Film", Sealed.plain("Film.NOVEX"));
+        assertEquals("Film (1)", Sealed.plain("Film.novex (1).mp4"));
+        assertEquals("Film", Sealed.plain("Film.mp4"));
+        assertEquals("Film.novexes", Sealed.plain("Film.novexes"));
     }
 
     @Test public void openedOnesAreKeptInDownload() throws Exception {
@@ -588,7 +530,7 @@ public class SealedTest {
         org.junit.Assume.assumeTrue(context.getFilesDir().getUsableSpace() > 2L << 30);
         novex.keep(uri, s, "From a friend", 1000, 640, 360, () -> done[0] = true);
         until(() -> done[0]);
-        assertEquals("From a friend.novex", Media.put.getAsString("_display_name"));
+        assertEquals("From a friend.novex.mp4", Media.put.getAsString("_display_name"));
         assertEquals("Download/Novex Player", Media.put.getAsString("relative_path"));
         assertArrayEquals(closed, Files.readAllBytes(Media.made.toPath()));
         assertEquals("content://media/external/downloads/9", novex.list().get(0).uri.toString());
@@ -655,9 +597,9 @@ public class SealedTest {
             type(PASSWORD, PASSWORD);
             assertTrue(Sealer.busy());
             until(() -> !Sealer.busy());
-            assertTrue(message(), message().startsWith("My film.novex"));
+            assertTrue(message(), message().startsWith("My film.novex.mp4"));
         }
-        assertEquals("My film.novex", Media.put.getAsString("_display_name"));
+        assertEquals("My film.novex.mp4", Media.put.getAsString("_display_name"));
         assertEquals("Download/Novex Player", Media.put.getAsString("relative_path"));
         assertEquals(0, (int) Media.put.getAsInteger("is_pending"));
         assertArrayEquals("the original is untouched", film(), Files.readAllBytes(Media.video.toPath()));

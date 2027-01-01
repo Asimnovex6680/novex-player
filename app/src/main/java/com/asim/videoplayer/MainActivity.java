@@ -4,7 +4,6 @@ import android.Manifest;
 import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
-import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -15,7 +14,6 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Parcelable;
-import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.text.Editable;
@@ -96,9 +94,6 @@ public class MainActivity extends AppCompatActivity {
     private Panel panel;
 
     private ActivityResultLauncher<String[]> picker, permission;
-    private ActivityResultLauncher<Uri> folderPicker;
-    private ActivityResultLauncher<String[]> novexPicker;
-    private AlertDialog lostDialog;
     private ActivityResultLauncher<IntentSenderRequest> writer;
 
     private final Runnable reload = this::load;
@@ -168,25 +163,6 @@ public class MainActivity extends AppCompatActivity {
 
         picker = registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
             if (uri != null) play(uri, Collections.emptyList());
-        });
-        novexPicker = registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments() {
-            @NonNull @Override public Intent createIntent(@NonNull Context c, @NonNull String[] types) { // begins in the phone itself, not with the last used files
-                return super.createIntent(c, types).putExtra(Intent.EXTRA_LOCAL_ONLY, true).putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:"));
-            }
-        }, uris -> {
-            if (uris.isEmpty()) return;
-            io.execute(() -> {
-                int n = new Novex(this).add(uris);
-                handler.post(() -> {
-                    toast(n == 0 ? "This is not a Novex-only video" : n == 1 ? "The video is in \"Novex videos\"" : n + " videos are in \"Novex videos\"");
-                    load();
-                });
-            });
-        });
-        folderPicker = registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), uri -> {
-            if (uri == null) return;
-            if (Novex.allow(this, uri)) findNovex();
-            else toast("This folder cannot be used");
         });
         permission = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> {
             if (allowed()) {
@@ -301,7 +277,6 @@ public class MainActivity extends AppCompatActivity {
         withoutHidden();
         if (dirty || !loaded || access != access()) load(); // the permission may have been changed in the settings
         else show(false); // refresh the watched bars after coming back from the player
-        Novex.look(this);
     }
 
     @Override protected void onResume() {
@@ -334,7 +309,6 @@ public class MainActivity extends AppCompatActivity {
         if (Build.VERSION.SDK_INT >= 29 && Copier.listener == copies) Copier.listener = null;
         if (working != null) working.dismiss();
         if (copying != null) copying.dismiss();
-        if (lostDialog != null) lostDialog.dismiss();
         getContentResolver().unregisterContentObserver(observer);
         handler.removeCallbacksAndMessages(null);
         io.shutdownNow();
@@ -401,13 +375,8 @@ public class MainActivity extends AppCompatActivity {
         dirty = false;
         thumbs.retryBroken();
         io.execute(() -> {
-            List<Video> v = ok ? Library.load(getContentResolver()) : new ArrayList<>();
-            Novex novex = new Novex(this);
-            if (!novex.lost().isEmpty()) novex.find();
-            List<String> lost = novex.lost();
-            v.addAll(novex.list()); // our own files: they need no permission
+            List<Video> v = new Novex(this).library(ok);
             handler.post(() -> {
-                if (!lost.isEmpty() && started) askWhere(lost);
                 found = v;
                 withoutHidden();
                 if (!selected.isEmpty()) { // some may be deleted now
@@ -574,10 +543,6 @@ public class MainActivity extends AppCompatActivity {
         } else if (row.isFolder()) {
             folderListPlace = list.getLayoutManager().onSaveInstanceState();
             openFolder = row.video.folderId;
-            if (openFolder == Library.NOVEX && !sending && !store.is("novexAsked", false)) {
-                store.set("novexAsked", true);
-                novexDialog("More Novex videos?", "Do you have other .novex files on this phone? Choose them or their folder once, and they appear here too.\n\nLater: 3-dot menu > Find Novex videos.");
-            }
             openFolderName = row.video.folder;
             show(true);
         } else {
@@ -630,7 +595,6 @@ public class MainActivity extends AppCompatActivity {
         Options o = p.rows;
         o.section("Open");
         o.row(R.drawable.op_file, "Open file", null, this::pick);
-        o.row(R.drawable.op_lock, "Find Novex videos", "Show .novex files from other places", null, this::novexFolders);
         o.row(R.drawable.op_link, "Network stream", "Play a video from a link", null, this::streams);
         if (Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_receive, "Receive from Novex nearby", "Videos from another phone, without internet", null, () -> startActivity(new Intent(this, ReceiveActivity.class)));
         o.section("View");
@@ -649,67 +613,6 @@ public class MainActivity extends AppCompatActivity {
         });
         o.row(R.drawable.op_settings, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)));
         p.show();
-    }
-
-    private void novexFolders() {
-        Panel p = panel = new Panel(this, "Find Novex videos", false);
-        List<Uri> folders = Novex.folders(this);
-        p.rows.row(R.drawable.op_file, "Choose files", "From anywhere on the phone", null, this::chooseNovex);
-        p.rows.row(R.drawable.op_folder, "Choose a folder", "New .novex files there appear by themselves. Android does not allow the whole phone or all of Download, only folders inside", null, this::chooseFolder);
-        if (!folders.isEmpty()) {
-            p.rows.row(R.drawable.op_repeat, "Look again", null, this::findNovex);
-            p.rows.section("Folders");
-        }
-        for (Uri f : folders) {
-            p.rows.row(R.drawable.op_folder, Novex.folderName(f).replace("/", " / "), "Tap to remove", null, () -> new AlertDialog.Builder(this).setTitle("Remove this folder?")
-                    .setMessage("Its videos are no longer shown in Novex Player. Nothing is deleted.").setPositiveButton("Remove", (d, w) -> {
-                        Novex.forgetFolder(this, f);
-                        load();
-                    }).setNegativeButton("Cancel", null).show());
-        }
-        p.show();
-    }
-
-    private void chooseNovex() {
-        try {
-            novexPicker.launch(new String[] {"*/*"}); // not every phone calls a .novex file the same
-        } catch (ActivityNotFoundException e) {
-            toast("This phone has no app to choose files");
-        }
-    }
-
-    private void chooseFolder() {
-        try {
-            folderPicker.launch(null);
-        } catch (ActivityNotFoundException e) {
-            toast("This phone has no app to choose a folder");
-        }
-    }
-
-    /** Another app moved or deleted some. Where to, Android does not tell. Asked once for each. */
-    private void askWhere(List<String> lost) {
-        if (lostDialog != null && lostDialog.isShowing()) return;
-        store.set("novexAsked", true);
-        io.execute(() -> new Novex(this).dontAsk());
-        String one = lost.get(0);
-        lostDialog = novexDialog(lost.size() == 1 ? "Where is this video?" : "Where are these videos?", (lost.size() == 1 ? "\"" + one + "\" is" : "\"" + one + "\" and " + (lost.size() - 1) + " more are")
-                + " not in the old place any more.\n\nMoved? Choose the file or its new folder, and it is back in Novex.\nDeleted? Then tap \"Not now\".");
-    }
-
-    private AlertDialog novexDialog(String heading, String text) {
-        return new AlertDialog.Builder(this).setTitle(heading).setMessage(text).setPositiveButton("Choose file", (d, w) -> chooseNovex())
-                .setNeutralButton("Choose folder", (d, w) -> chooseFolder()).setNegativeButton("Not now", null).show();
-    }
-
-    private void findNovex() {
-        toast("Looking for Novex videos...");
-        io.execute(() -> {
-            int n = new Novex(this).find();
-            handler.post(() -> {
-                toast(n == 0 ? "No new Novex videos found" : n == 1 ? "1 Novex video found" : n + " Novex videos found");
-                load();
-            });
-        });
     }
 
     private void choose(String heading, List<String> names, List<Runnable> acts) {
@@ -911,12 +814,11 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         Panel p = panel = new Panel(this, v.folder, false);
-        String place = v.folderId == Library.NOVEX ? "All Novex-only videos, from different folders. Where a video is: see its Details" : Library.places.get(v.folderId);
+        String place = v.folderId == Library.NOVEX ? "All Novex-only videos on this phone, from every folder. Where a video is: see its Details" : Library.places.get(v.folderId);
         if (place != null) p.rows.row(R.drawable.op_info, v.folderId == Library.NOVEX ? "What is in here" : "Location", place.replace("/", " / "), null, () -> {});
         List<Video> in = new ArrayList<>(all);
         in.removeIf(x -> x.folderId != v.folderId);
-        if (v.folderId == Library.NOVEX) p.rows.row(R.drawable.op_add, "Find more on this phone", "Show .novex files from other places", null, this::novexFolders);
-        else copyAndMove(p.rows, in, "Copy all to another folder", "Move all to another folder");
+        if (v.folderId != Library.NOVEX) copyAndMove(p.rows, in, "Copy all to another folder", "Move all to another folder");
         p.rows.row(R.drawable.op_hidden, "Hide this folder", "Only in this app. Nothing is deleted", null, () -> {
             store.hideFolder(v.folderId, v.folder);
             withoutHidden();
@@ -972,12 +874,14 @@ public class MainActivity extends AppCompatActivity {
         if (novex && Novex.inside(v.uri) && Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_move, "Move to Download", "So your file manager can see it", null, () -> bringOut(v));
         if (novex) {
             o.row(R.drawable.op_edit, "Rename", null, () -> ask("Rename", "New name", v.name, InputType.TYPE_CLASS_TEXT, s -> {
-                if (!s.isEmpty()) novex(n -> n.rename(v, s));
+                if (!s.isEmpty()) novex(n -> {
+                    if (!n.rename(v, s)) handler.post(() -> askFor(v, false, () -> novex(x -> x.rename(v, s))));
+                });
             }));
             o.row(R.drawable.op_delete, "Delete", null, () -> new AlertDialog.Builder(this).setTitle("Delete \"" + v.name + "\"?")
                     .setMessage("This Novex-only video is deleted forever. The recycle bin does not get it.")
                     .setPositiveButton("Delete", (d, w) -> novex(n -> {
-                        if (!n.delete(v)) handler.post(() -> toast("The video could not be deleted"));
+                        if (!n.delete(v)) handler.post(() -> askFor(v, true, () -> novex(x -> x.delete(v))));
                     })).setNegativeButton("Cancel", null).show());
         } else if (Build.VERSION.SDK_INT >= 30) {
             o.row(R.drawable.op_edit, "Rename", null, () -> rename(v));
@@ -992,7 +896,7 @@ public class MainActivity extends AppCompatActivity {
         boolean out = at == null && Build.VERSION.SDK_INT >= 29;
         String where = at != null ? "Location: " + at[0].replace("/", " / ") + "\nFile: " + at[1]
                 : "Location: inside Novex Player\nFile managers cannot see it there." + (out ? " Move it to Download to find it in your file manager." : "");
-        if (at != null && v.folderId == Library.NOVEX) where += "\nIn a file manager, open this folder. The file is not listed under \"Videos\", because only Novex can play it.";
+        if (at != null && v.folderId == Library.NOVEX) where += "\nOther players and the gallery may show this file too, but only Novex can play it.";
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(v.name).setMessage(where + "\n\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
                 + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null);
         if (out) b.setNeutralButton("Move to Download", (d, w) -> bringOut(v));
@@ -1155,6 +1059,18 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
+    /** The file belongs to another app, for example a file manager that has moved it: then Android asks the user. */
+    private void askFor(Video v, boolean delete, Runnable then) {
+        Uri uri = Novex.askable(v.uri);
+        if (isDestroyed()) return;
+        if (Build.VERSION.SDK_INT < 30 || uri == null) {
+            if (delete) toast("The video could not be deleted");
+            return;
+        }
+        List<Uri> one = Collections.singletonList(uri);
+        askWrite(delete ? MediaStore.createDeleteRequest(getContentResolver(), one) : MediaStore.createWriteRequest(getContentResolver(), one), then);
+    }
+
     private static final String SEND = "Send to Novex on a phone nearby";
 
     @RequiresApi(29)
@@ -1174,6 +1090,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** With the link: whoever gets the video needs the app. Some apps leave out the text next to a file, so there is also "Share the app" in the menu. */
     private void shareNovex(Uri file, String name) {
+        // Not as a video: messengers would try to make it smaller
         send(new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
                 "\"" + name + "\" plays only in Novex Player. Get the app here: " + APP_LINK);
     }

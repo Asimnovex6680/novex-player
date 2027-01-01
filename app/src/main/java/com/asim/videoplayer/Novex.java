@@ -4,16 +4,13 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.UriPermission;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
-import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.MediaStore;
 import androidx.annotation.RequiresApi;
@@ -22,9 +19,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -36,7 +31,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * The folder "Novex videos" of the library: the {@link Sealed} files made here, the ones that were received or opened from other apps, and what {@link #find} sees.
+ * The folder "Novex videos" of the library: the {@link Sealed} files made here, the ones that were received or opened from other apps, and what {@link #library} finds on the phone.
  * Of the opened ones a copy is kept, because a file from WhatsApp may only be read until the player is closed. They stay encrypted.
  */
 final class Novex {
@@ -69,7 +64,7 @@ final class Novex {
     /** Could be one of the folder, by its address. */
     static boolean here(Context c, Uri uri) {
         String s = uri.toString();
-        if (DocumentsContract.isTreeUri(uri) || "content".equals(uri.getScheme()) && !s.startsWith(OWN) && new Novex(c).idOf(uri) != null) return true;
+        if ("content".equals(uri.getScheme()) && !s.startsWith(OWN) && new Novex(c).idOf(uri) != null) return true;
         return s.startsWith(OWN) || "file".equals(uri.getScheme()) && dir(c).equals(new File(String.valueOf(uri.getPath())).getParentFile());
     }
 
@@ -125,6 +120,7 @@ final class Novex {
     /** Copies a file of another app, which is open in the player. Then runs done on the main thread, if there is a new one now. */
     void keep(Uri from, Sealed s, String name, long duration, int width, int height, Runnable done) {
         io.execute(() -> {
+            library(true); // perhaps it lies on the phone, and a file manager has opened it
             Uri there = address(s.id(), about(s.id()));
             if (SeekFixer.size(context, there) == s.size()) { // the same file was opened before, or made here
                 twins.put(from, there);
@@ -174,9 +170,7 @@ final class Novex {
     /** A new file in Download, still empty. Null when this phone does not want it. */
     @RequiresApi(29)
     private Uri fresh(String name) {
-        ContentValues v = new ContentValues();
-        v.put(MediaStore.MediaColumns.DISPLAY_NAME, Util.fileName(name) + Sealed.ENDING);
-        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream"); // see Sealer
+        ContentValues v = named(name);
         v.put(MediaStore.MediaColumns.RELATIVE_PATH, FOLDER);
         v.put(MediaStore.MediaColumns.IS_PENDING, 1);
         try {
@@ -286,9 +280,7 @@ final class Novex {
         String from = old.toString(), now = to.toString();
         if (from.equals(now)) return true;
         try {
-            JSONObject m = about(id).put("uri", now);
-            m.remove("asked");
-            if (!prefs.edit().putString(id, m.toString()).commit()) return false;
+            if (!prefs.edit().putString(id, about(id).put("uri", now).toString()).commit()) return false;
         } catch (JSONException e) {
             return false;
         }
@@ -307,165 +299,92 @@ final class Novex {
     // ---------------------------------------------------------------- files that lie somewhere on the phone
 
     private static final String DISK = "com.android.externalstorage.documents";
-    private static long looked = -1;
+    /** Address and size of a file: its number, or "" when it is not one of ours. Files are only looked into once. */
+    private static final Map<String, String> looked = new ConcurrentHashMap<>();
 
-    /** Chosen by the user: a file, or one in a folder. */
+    /** Chosen by the user in 3.9.2 or 3.9.3. Now they are found without that. */
     private static boolean document(Uri uri) { return String.valueOf(uri.getAuthority()).endsWith(".documents"); }
 
-    /** Looks for new and lost ones, and calls "changed" when there are some. New ones not every time the library is opened: it may take a while. */
-    static void look(Context c) {
-        long now = SystemClock.elapsedRealtime();
-        boolean late = looked < 0 || now < looked || now - looked > 15_000;
-        if (late) looked = now;
-        Novex n = new Novex(c);
-        io.execute(() -> {
-            if (late && n.find() > 0 || !n.lost().isEmpty()) new Handler(Looper.getMainLooper()).post(() -> { if (changed != null) changed.run(); });
+    /** Every video for the library. To Android ours are broken videos, wherever they lie: here they leave their folders for "Novex videos". */
+    List<Video> library(boolean allowed) {
+        Map<Uri, String> files = new LinkedHashMap<>();
+        if (Build.VERSION.SDK_INT >= 29) ours(files); // these need no permission
+        List<Video> all = allowed ? Library.load(context.getContentResolver()) : new ArrayList<>();
+        all.removeIf(v -> {
+            if (v.duration > 0 && !v.name.toLowerCase(Locale.ROOT).contains(Sealed.OLD) || number(v.uri, v.size).isEmpty()) return false;
+            files.put(v.uri, v.name);
+            return true;
         });
+        add(files);
+        all.addAll(list());
+        return all;
     }
 
-    /** Names of the videos that are not where they were: moved by another app, or deleted. Only those the user was not asked about yet. */
-    List<String> lost() {
-        List<String> out = new ArrayList<>();
-        for (String id : prefs.getAll().keySet()) {
-            JSONObject m = about(id);
-            if (!m.optBoolean("asked") && SeekFixer.size(context, address(id, m)) <= 0) out.add(m.optString("name", "Video"));
+    /** From the head of a file, so it is known again after it was moved or renamed. */
+    private String number(Uri uri, long size) {
+        String key = uri + " " + size, known = looked.get(key);
+        if (known != null) return known;
+        byte[] head = new byte[Sealed.HEAD];
+        try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+            if (in == null) return "";
+            Sealed.fill(in, head);
+        } catch (IOException | RuntimeException e) {
+            return ""; // shorter than a head, or not readable: asked again next time
         }
-        return out;
+        String id = Sealed.is(head) ? Sealed.id(head) : "";
+        looked.put(key, id);
+        return id;
     }
 
-    /** The user knows about the lost ones now. Asked again only when one is found and lost once more. */
-    void dontAsk() {
-        for (String id : prefs.getAll().keySet()) {
-            JSONObject m = about(id);
-            try {
-                if (!m.optBoolean("asked") && SeekFixer.size(context, address(id, m)) <= 0) prefs.edit().putString(id, m.put("asked", true).toString()).commit();
-            } catch (JSONException e) {
-                // asked once more, then
-            }
-        }
-    }
-
-    /** Files the user chose. Unlike a folder they may lie anywhere. Returns how many of them are Novex-only videos. */
-    int add(List<Uri> chosen) {
-        Map<Uri, String> files = new LinkedHashMap<>();
-        for (Uri uri : chosen) {
-            if (!document(uri) || !allow(uri)) continue;
-            String name = null;
-            try (Cursor c = context.getContentResolver().query(uri, new String[] {DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst()) name = c.getString(0);
-            } catch (RuntimeException e) {
-                // then without its name
-            }
-            files.put(uri, name == null ? "Video" : name);
-        }
-        int[] n = add(files);
-        return n[0] + n[1];
-    }
-
-    private boolean allow(Uri uri) { return allow(context, uri); }
-
-    /** The folders the user allowed us to look into. */
-    static List<Uri> folders(Context c) {
-        List<Uri> out = new ArrayList<>();
-        for (UriPermission p : c.getContentResolver().getPersistedUriPermissions()) if (p.isReadPermission() && DocumentsContract.isTreeUri(p.getUri())) out.add(p.getUri());
-        return out;
-    }
-
-    /** The result of asking for a folder or a file: it stays allowed when the phone is switched off. */
-    static boolean allow(Context c, Uri folder) {
-        if (DocumentsContract.isTreeUri(folder) && !DISK.equals(folder.getAuthority())) return false; // a cloud: every look would load its files
-        for (int flags : new int[] {Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION, Intent.FLAG_GRANT_READ_URI_PERMISSION}) {
-            try {
-                c.getContentResolver().takePersistableUriPermission(folder, flags);
-                return true;
-            } catch (SecurityException e) {
-                // without writing they can be watched, but not deleted
-            }
-        }
-        return false;
-    }
-
-    static void forgetFolder(Context c, Uri folder) {
-        for (UriPermission p : new ArrayList<>(c.getContentResolver().getPersistedUriPermissions())) {
-            if (p.getUri().equals(folder)) c.getContentResolver().releasePersistableUriPermission(folder, (p.isReadPermission() ? Intent.FLAG_GRANT_READ_URI_PERMISSION : 0) | (p.isWritePermission() ? Intent.FLAG_GRANT_WRITE_URI_PERMISSION : 0));
-        }
-        new Novex(c).dontAsk();
-    }
-
-    static String folderName(Uri folder) {
-        String[] at = DocumentsContract.getTreeDocumentId(folder).split(":", 2);
-        return Library.place(at[0].equals("home") ? "Documents/" + at[at.length - 1] : at[at.length - 1], at[0].equals("primary") || at[0].equals("home"));
-    }
-
-    /**
-     * Android shows an app only the files it made itself, wherever they were moved, and the folders the user chose. Returns how many were new.
-     * The head of a file says which video it is, so the same one in two places is listed once, and one that was moved is known again.
-     */
-    int find() {
-        Map<Uri, String> files = new LinkedHashMap<>();
-        if (Build.VERSION.SDK_INT >= 29) ours(files);
-        for (Uri f : folders(context)) search(f, files);
-        return add(files)[0];
-    }
-
-    /** How many are new or found again, and how many were there already. */
-    private int[] add(Map<Uri, String> files) {
-        int fresh = 0, old = 0;
+    /** The same one in two places is listed once. */
+    private void add(Map<Uri, String> files) {
         for (Map.Entry<Uri, String> f : files.entrySet()) {
             Uri uri = f.getKey();
-            if (idOf(uri) != null && SeekFixer.size(context, uri) > 0) {
-                old++;
-                continue;
-            }
-            byte[] head = new byte[Sealed.HEAD];
-            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
-                if (in == null) continue;
-                Sealed.fill(in, head);
-            } catch (IOException | RuntimeException e) {
-                continue;
-            }
-            if (!Sealed.is(head)) continue;
-            String id = Sealed.id(head);
+            if (idOf(uri) != null) continue;
+            String id = number(uri, SeekFixer.size(context, uri));
+            if (id.isEmpty()) continue;
             if (prefs.contains(id)) {
-                if (SeekFixer.size(context, address(id, about(id))) > 0) old++;
-                else if (follow(id, uri)) fresh++;
+                if (SeekFixer.size(context, address(id, about(id))) <= 0) follow(id, uri);
                 continue;
             }
             long[] m = SealedPicture.about(context, uri);
-            if (write(id, uri, f.getValue().replaceAll("(?i)\\.novex$", ""), m[0], (int) m[1], (int) m[2])) fresh++;
+            write(id, uri, Sealed.plain(f.getValue()), m[0], (int) m[1], (int) m[2]);
         }
-        return new int[] {fresh, old};
     }
 
-    private static boolean named(String name) { return name != null && name.toLowerCase(Locale.ROOT).endsWith(Sealed.ENDING); }
-
+    /** The files of this app. Those from before 3.9.4 get the new ending, or they would be lost as soon as a file manager moves them. */
     @RequiresApi(29)
     private void ours(Map<Uri, String> files) {
+        ContentResolver cr = context.getContentResolver();
         String[] cols = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.SIZE};
-        try (Cursor c = context.getContentResolver().query(MediaStore.Files.getContentUri("external"), cols, MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[] {"%" + Sealed.ENDING}, null)) {
+        try (Cursor c = cr.query(MediaStore.Files.getContentUri("external"), cols, MediaStore.MediaColumns.DISPLAY_NAME + " LIKE ?", new String[] {"%" + Sealed.OLD}, null)) {
             while (c != null && c.moveToNext()) {
-                if (!named(c.getString(1))) continue;
-                boolean download = String.valueOf(c.getString(2)).startsWith("Download/");
-                files.put(ContentUris.withAppendedId(Uri.parse(download ? OWN : FILES), c.getLong(0)), c.getString(1));
+                String name = c.getString(1);
+                if (name == null || !name.toLowerCase(Locale.ROOT).endsWith(Sealed.OLD)) continue;
+                Uri uri = ContentUris.withAppendedId(Uri.parse(String.valueOf(c.getString(2)).startsWith("Download/") ? OWN : FILES), c.getLong(0));
+                files.put(uri, name);
+                if (number(uri, c.getLong(3)).isEmpty()) continue;
+                try {
+                    cr.update(uri, named(Sealed.plain(name)), null, null);
+                } catch (RuntimeException e) {
+                    // it keeps the old one
+                }
             }
         } catch (RuntimeException e) {
             // then only the ones we know
         }
     }
 
-    private void search(Uri tree, Map<Uri, String> files) {
-        String[] cols = {DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE};
-        ArrayDeque<String> open = new ArrayDeque<>(Collections.singleton(DocumentsContract.getTreeDocumentId(tree)));
-        for (int folders = 0; !open.isEmpty() && folders < 2000; folders++) { // somebody's whole backup could be in there
-            try (Cursor c = context.getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, open.remove()), cols, null, null, null)) {
-                while (c != null && c.moveToNext()) {
-                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) open.add(c.getString(0));
-                    else if (named(c.getString(1))) files.put(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), c.getString(1));
-                }
-            } catch (RuntimeException e) {
-                // deleted, or not allowed any more: the others may still work
-            }
-        }
+    private static ContentValues named(String name) {
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, Util.fileName(name) + Sealed.ENDING);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4"); // whatever is inside: has to fit the ending
+        return v;
+    }
+
+    /** The address Android wants when it asks the user for us, because another app has put the file there. Null when it cannot ask. */
+    static Uri askable(Uri uri) {
+        return MediaStore.AUTHORITY.equals(uri.getAuthority()) ? ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentUris.parseId(uri)) : null;
     }
 
     /** Of one with a password nothing is known before it is played. */
@@ -486,7 +405,7 @@ final class Novex {
     boolean delete(Video v) {
         String id = idOf(v.uri);
         try {
-            boolean gone = inside(v.uri) ? new File(v.uri.getPath()).delete() : document(v.uri) ? DocumentsContract.deleteDocument(context.getContentResolver(), v.uri) : context.getContentResolver().delete(v.uri, null, null) > 0;
+            boolean gone = SeekFixer.size(context, v.uri) <= 0 || (inside(v.uri) ? new File(v.uri.getPath()).delete() : document(v.uri) ? DocumentsContract.deleteDocument(context.getContentResolver(), v.uri) : context.getContentResolver().delete(v.uri, null, null) > 0);
             if (!gone) return false;
         } catch (IOException | RuntimeException e) {
             return false;
@@ -497,23 +416,15 @@ final class Novex {
         return true;
     }
 
-    void rename(Video v, String name) {
+    /** False: in the app it has the new name, but the file belongs to another app. */
+    boolean rename(Video v, String name) {
         String id = idOf(v.uri);
-        if (id == null) return;
+        if (id == null) return true;
         try {
             prefs.edit().putString(id, about(id).put("name", name).toString()).commit();
-            if (inside(v.uri)) return;
-            if (DocumentsContract.isTreeUri(v.uri)) {
-                Uri now = DocumentsContract.renameDocument(context.getContentResolver(), v.uri, Util.fileName(name) + Sealed.ENDING);
-                if (now != null) follow(id, now); // its address is made from the name
-                return;
-            }
-            if (document(v.uri)) return; // its new address would not be allowed
-            ContentValues c = new ContentValues();
-            c.put(MediaStore.MediaColumns.DISPLAY_NAME, Util.fileName(name) + Sealed.ENDING);
-            context.getContentResolver().update(v.uri, c, null, null);
-        } catch (JSONException | IOException | RuntimeException e) {
-            // the file keeps its old name: only seen outside of the app
+            return inside(v.uri) || document(v.uri) || context.getContentResolver().update(v.uri, named(name), null, null) > 0;
+        } catch (JSONException | RuntimeException e) {
+            return false;
         }
     }
 

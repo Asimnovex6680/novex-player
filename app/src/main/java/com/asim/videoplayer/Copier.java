@@ -87,7 +87,7 @@ final class Copier {
         ContentValues c = new ContentValues();
         boolean novex = v.folderId == Library.NOVEX;
         c.put(MediaStore.MediaColumns.DISPLAY_NAME, novex ? Util.fileName(v.name) + Sealed.ENDING : v.name); // Android adds a number when it is taken
-        String type = novex ? "application/octet-stream" : cr.getType(v.uri); // see Sealer
+        String type = novex ? "video/mp4" : cr.getType(v.uri); // see Sealer
         if (type != null) c.put(MediaStore.MediaColumns.MIME_TYPE, type);
         c.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
         c.put(MediaStore.MediaColumns.IS_PENDING, 1);

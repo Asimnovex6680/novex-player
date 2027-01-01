@@ -25,7 +25,7 @@ import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 
 /**
- * A Novex-only video (.novex): a whole video file, encrypted. Other players see only noise.
+ * A Novex-only video (.novex.mp4): a whole video file, encrypted. Other players see only noise.
  *
  * Head: "NOVEXVID", kind (1 byte), number (int), salt (16 bytes), length of the video (long), and a tag that only the right key makes.
  * Kind 1 needs a password; the number is how many rounds PBKDF2 makes with it. Kind 2 opens in every Novex Player: its key is made from the one that is
@@ -35,7 +35,9 @@ import javax.crypto.spec.SecretKeySpec;
  * The head is part of every tag. Blocks that were changed, moved or left out are noticed.
  */
 final class Sealed {
-    static final String ENDING = ".novex";
+    /** Android shows an app the files of others only when they are called like a video. So ours are, and are found wherever they lie. */
+    static final String ENDING = ".novex.mp4";
+    static final String OLD = ".novex"; // until 3.9.3
     static final int SHORTEST = 8; // of a password. Whoever has the file can try as many as he likes
     static final int MAGIC = 8, HEAD = 53, TAG = 16, BLOCK = 1 << 16;
     private static final byte[] START = "NOVEXVID".getBytes(StandardCharsets.US_ASCII);
@@ -81,6 +83,9 @@ final class Sealed {
 
     /** The first bytes of a file: MAGIC or more. */
     static boolean is(byte[] first) { return Arrays.equals(Arrays.copyOf(first, MAGIC), START); }
+
+    /** The name of a file without our ending: also of "Film.novex (1).mp4", as Android calls the second one. */
+    static String plain(String file) { return file.replaceAll("(?i)\\.mp4$", "").replaceAll("(?i)\\.novex(?![\\p{L}\\d])", ""); }
 
     /** Can videos without a password be made with this app? */
     static boolean hasAppKey() { return appKey != null; }

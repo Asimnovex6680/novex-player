@@ -85,7 +85,7 @@ final class Sealer {
             if (context.getCacheDir().getUsableSpace() < sealed.size() + (100L << 20)) throw new Sealed.Refused("Not enough storage on the phone");
             ContentValues v = new ContentValues();
             v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
-            v.put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream"); // with any other, Android would put its own ending behind ours
+            v.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4"); // whatever is inside: has to fit the ending
             v.put(MediaStore.MediaColumns.RELATIVE_PATH, Novex.FOLDER);
             v.put(MediaStore.MediaColumns.IS_PENDING, 1);
             to = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);

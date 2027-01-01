@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.9.4
+
+- Novex-only videos are found by themselves, wherever they lie on the phone: in "Novex videos", and nowhere else in the library. Only the usual permission for videos is needed.
+- For this their files are now called .novex.mp4. Whatever format is inside, and they still play only in Novex. Galleries may list them too, but cannot play them.
+  Files this app made before get the new name by themselves. Other .novex files have to be renamed once: add .mp4 at the end.
+- Gone: the question where a video is, and "Find Novex videos".
+
 ## 3.9.3
 
 - When another app moved a Novex-only video, Novex asks by itself where it is now: choose the file or its folder, and it is back with its place, favorite and playlists. Asked once for each video.

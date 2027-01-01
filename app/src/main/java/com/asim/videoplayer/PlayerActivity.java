@@ -387,8 +387,7 @@ public class PlayerActivity extends AppCompatActivity {
     /** Android had closed the app in the background, and the list with it: go on with the folder of the video. */
     private void findQueue(Uri uri) {
         new Thread(() -> {
-            List<Video> videos = Library.load(getContentResolver());
-            videos.addAll(new Novex(this).list());
+            List<Video> videos = new Novex(this).library(true);
             List<String> list = store.playlists().get(String.valueOf(getIntent().getStringExtra(EXTRA_LIST)));
             if (list != null) {
                 videos.removeIf(v -> !list.contains(v.uri.toString()));
@@ -1108,7 +1107,7 @@ public class PlayerActivity extends AppCompatActivity {
             new Novex(this).learn(uri, duration(), f == null ? 0 : f.width, f == null ? 0 : f.height);
             return;
         }
-        new Novex(this).keep(uri, s, Util.fileName(String.valueOf(title.getText()).replaceAll("(?i)\\.novex$", "")), duration(), f == null ? 0 : f.width, f == null ? 0 : f.height, () -> {
+        new Novex(this).keep(uri, s, Util.fileName(Sealed.plain(String.valueOf(title.getText()))), duration(), f == null ? 0 : f.width, f == null ? 0 : f.height, () -> {
             if (exo == null || isDestroyed()) return;
             savePosition();
             osd("Saved in \"Novex videos\"");

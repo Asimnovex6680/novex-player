@@ -35,7 +35,7 @@ We do not know your PIN and cannot recover it.
 If you make a Novex-only copy of a video, the app encrypts it on your phone and saves it in Download/Novex Player. The original video is not changed.
 Without a password, everybody who gets the file and has Novex Player can watch it. If you choose a password, it is not saved and not sent to anyone. We do not know it and cannot recover it.
 Novex-only videos you open from other apps are copied into Download/Novex Player, or into the app's own storage if they lie in Download already, so you find them again under "Novex videos". You can delete them there, or switch this off in Settings > Library.
-If you choose files or a folder under "Find Novex videos", the app reads those files, and looks for Novex-only videos in the folder and the folders inside it. It does not open other files there. You can remove the folder again in the same place.
+To list your Novex-only videos, the app reads the first bytes of video files that Android reports without a length or that have ".novex" in their name. This happens on your phone only.
 
 ## Sending to a phone nearby
 

@@ -69,7 +69,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="video/*" android:scheme="file" />
             </intent-filter>
-            <!-- Novex-only videos (.novex). No other app knows this type, so WhatsApp, Drive and file managers only say "some file". -->
+            <!-- Novex-only videos with their old ending .novex. No other app knows this type, so WhatsApp, Drive and file managers only say "some file". -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
