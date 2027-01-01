@@ -70,16 +70,17 @@ public class SendActivity extends AppCompatActivity {
         bar = findViewById(R.id.bar);
         code = findViewById(R.id.code);
         button = findViewById(R.id.button);
-        ActivityResultLauncher<String[]> permission = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> begin());
+        ActivityResultLauncher<String> permission = registerForActivityResult(new ActivityResultContracts.RequestPermission(), r -> begin());
         try {
             sender = new Transfer.Sender(this, offer, which, this::progress, () -> handler.post(this::oneMore));
         } catch (IOException e) {
             text.setText("Sending does not work on this phone");
             return;
         }
-        if (checkSelfPermission(need()) == PackageManager.PERMISSION_GRANTED) begin();
-        else permission.launch(Build.VERSION.SDK_INT >= 33 ? new String[] {need()} : new String[] {need(), Manifest.permission.ACCESS_COARSE_LOCATION});
         text.setText("Preparing...");
+        if (Build.VERSION.SDK_INT < 33) sameWifi(); // for a Wi-Fi of our own Android wants the permission for the location there
+        else if (allowed()) begin();
+        else permission.launch(Manifest.permission.NEARBY_WIFI_DEVICES);
     }
 
     /** The same for the receiving screen. */
@@ -100,7 +101,8 @@ public class SendActivity extends AppCompatActivity {
         });
     }
 
-    private static String need() { return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION; }
+    @RequiresApi(33)
+    private boolean allowed() { return checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) == PackageManager.PERMISSION_GRANTED; }
 
     /** Without the permission, or where Android does not allow a Wi-Fi of our own, it still works when both phones are in the same Wi-Fi. */
     private void begin() {
@@ -122,7 +124,7 @@ public class SendActivity extends AppCompatActivity {
                 @Override public void onFailed(int reason) { sameWifi(); }
                 @Override public void onStopped() { if (!isDestroyed()) end("The connection was closed. Go back and try again"); }
             }, handler);
-        } catch (RuntimeException e) { // not allowed, or the location is switched off, or another app has one
+        } catch (RuntimeException e) { // not allowed, or another app has one
             sameWifi();
         }
     }
@@ -154,9 +156,9 @@ public class SendActivity extends AppCompatActivity {
         if (isDestroyed() || wifi != null) return;
         offer.hosts = addresses();
         if (offer.hosts.isEmpty()) {
-            text.setText(checkSelfPermission(need()) != PackageManager.PERMISSION_GRANTED
-                    ? "Allow the permission, or connect both phones to the same Wi-Fi. Then try again"
-                    : "Turn on Wi-Fi" + (Build.VERSION.SDK_INT < 33 ? " and location" : "") + ", turn off your hotspot, and try again");
+            text.setText(Build.VERSION.SDK_INT < 33 ? "Connect both phones to the same Wi-Fi.\n\nNo Wi-Fi? Turn on the hotspot of this phone and connect the other phone to it. Mobile data is not needed.\n\nThen try again"
+                    : !allowed() ? "Allow the permission, or connect both phones to the same Wi-Fi. Then try again"
+                    : "Turn on Wi-Fi, turn off your hotspot, and try again");
             button.setText("Try again");
             button.setVisibility(View.VISIBLE);
             button.setOnClickListener(v -> recreate());
@@ -192,7 +194,7 @@ public class SendActivity extends AppCompatActivity {
         for (Video v : which) bytes += v.size;
         text.setText((which.size() == 1 ? which.get(0).name : which.size() + " videos") + "  •  " + Util.size(bytes)
                 + "\n\nOn the other phone: open Novex Player and tap \"Receive\". Then scan this code."
-                + (offer.wifi == null ? "\n\nBoth phones must be in the same Wi-Fi." : ""));
+                + (offer.wifi == null ? "\n\nBoth phones must be in the same Wi-Fi, or one in the hotspot of the other." : ""));
     }
 
     private void progress(int index, int count, String name, long done, long size) {

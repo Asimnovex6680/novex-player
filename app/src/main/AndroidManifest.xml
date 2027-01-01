@@ -12,20 +12,16 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Videos from phone to phone: one makes a small Wi-Fi of its own, the other reads its name from a QR code and joins. Asked for only then.
-         Before Android 13 the permission for a Wi-Fi of one's own is the one for the location. The location itself is never read. -->
+         Before Android 13 a Wi-Fi of one's own needs the permission for the location. A player should not ask for that: there both phones have to be in the same Wi-Fi or hotspot. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="33" />
-    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <uses-feature android:name="android.hardware.wifi" android:required="false" />
-    <uses-feature android:name="android.hardware.location" android:required="false" />
-    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <!-- hasFragileUserData: when the app is uninstalled, Android offers to keep its data, and with it the private videos. -->
     <!-- Cleartext is allowed because "Network stream" plays any address the user types, http included. -->

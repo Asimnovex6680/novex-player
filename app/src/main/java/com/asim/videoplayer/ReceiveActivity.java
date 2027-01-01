@@ -78,10 +78,22 @@ public class ReceiveActivity extends AppCompatActivity {
         text.setText("Connecting...");
         Transfer.Receiver r = receiver = new Transfer.Receiver(this, offer, this::progress);
         io.execute(() -> {
-            if (r.find(SocketFactory.getDefault(), offer.hosts)) receive(r); // in the same Wi-Fi already
-            else if (offer.wifi == null) handler.post(() -> failed(r, "The other phone was not found. Connect both phones to the same Wi-Fi"));
+            if (near(r, offer.hosts)) receive(r); // in the same Wi-Fi already
+            else if (offer.wifi == null) handler.post(() -> failed(r, "The other phone was not found. Connect both phones to the same Wi-Fi, or one to the hotspot of the other"));
             else handler.post(() -> join(r, offer));
         });
+    }
+
+    /** A Wi-Fi or hotspot without internet is not the way Android takes by itself when there is mobile data. So that one is tried too. */
+    @SuppressWarnings("deprecation")
+    private boolean near(Transfer.Receiver r, List<String> hosts) {
+        if (r.find(SocketFactory.getDefault(), hosts)) return true;
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            if (c != null && c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) && !c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) && r.find(n.getSocketFactory(), hosts)) return true;
+        }
+        return false;
     }
 
     /** Android asks the user whether we may join. */

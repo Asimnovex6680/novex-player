@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.10.3
+
+- The app no longer has the permission for the location. To send videos from a phone before Android 13, both phones have to be in the same Wi-Fi, or one in the hotspot of the other. Receiving, and Android 13 and newer, stay as they were.
+- Videos are also received through a Wi-Fi or hotspot without internet while mobile data is on.
+
 ## 3.10.2
 
 - The Home button goes straight to the home screen. The small window only opens with its own button, above the end of the seek bar. (Settings can bring the old way back.)

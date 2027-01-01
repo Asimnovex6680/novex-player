@@ -41,8 +41,8 @@ To list your Novex-only videos, the app reads the first bytes of video files tha
 ## Sending to a phone nearby
 
 Videos you send to Novex Player on another phone go directly from phone to phone over Wi-Fi, encrypted. They do not pass through the internet or any server of ours.
-The camera is used only to read the QR code of the other phone; no picture is kept. Before Android 13, Android asks for the location permission before an app may create a Wi-Fi connection of its own.
-The app never reads your location.
+The camera is used only to read the QR code of the other phone; no picture is kept. On Android 13 and newer, the app asks for the "nearby devices" permission to create a Wi-Fi connection of its own.
+The app does not ask for your location and never reads it.
 
 ## Internet
 

@@ -154,9 +154,31 @@ public class TransferTest {
         }
     }
 
+    /** A player that asks for the location is suspicious, and Google Play wants a reason for it. */
+    @Test public void neverAsksForTheLocation() throws Exception {
+        String[] all = context.getPackageManager().getPackageInfo(context.getPackageName(), android.content.pm.PackageManager.GET_PERMISSIONS).requestedPermissions;
+        for (String p : all) assertFalse(p, p.contains("LOCATION"));
+        assertTrue(java.util.Arrays.asList(all).contains(android.Manifest.permission.NEARBY_WIFI_DEVICES));
+    }
+
+    /** Before Android 13: no permission to ask for, and the code at once when there is a Wi-Fi or hotspot. */
+    @org.robolectric.annotation.Config(sdk = 30) @Test public void sendingFromAnOlderPhone() throws Exception {
+        SendActivity.videos = videos;
+        try (ActivityController<SendActivity> c = Robolectric.buildActivity(SendActivity.class)) {
+            SendActivity a = c.setup().get();
+            assertNull(shadowOf(a).getLastRequestedPermission());
+            boolean found = !SendActivity.addresses().isEmpty();
+            String said = ((TextView) a.findViewById(R.id.text)).getText().toString();
+            assertEquals(found ? View.VISIBLE : View.GONE, a.findViewById(R.id.code).getVisibility());
+            assertTrue(said, said.contains("hotspot"));
+            assertTrue(said, said.startsWith(found ? "2 videos" : "Connect both phones"));
+        }
+        SendActivity.videos = Collections.emptyList();
+    }
+
     @Test public void theSendingScreen() throws Exception {
         SendActivity.videos = videos;
-        shadowOf((android.app.Application) context).grantPermissions(android.Manifest.permission.NEARBY_WIFI_DEVICES, android.Manifest.permission.ACCESS_FINE_LOCATION);
+        shadowOf((android.app.Application) context).grantPermissions(android.Manifest.permission.NEARBY_WIFI_DEVICES);
         try (ActivityController<SendActivity> c = Robolectric.buildActivity(SendActivity.class)) {
             SendActivity a = c.setup().get();
             TextView text = a.findViewById(R.id.text);
