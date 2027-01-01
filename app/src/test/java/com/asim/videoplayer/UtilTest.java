@@ -20,6 +20,26 @@ public class UtilTest {
         return out.toString();
     }
 
+    private static Video named(String name, long date) { return new Video(null, name, 1, "", 1, 1, date, 1, 1); }
+
+    private static String names(java.util.List<Video> v) { return v.stream().map(x -> x.name).collect(java.util.stream.Collectors.joining(", ")); }
+
+    @Test public void episodesInOrder() {
+        for (String[] s : new String[][] {{"Drama S01E05 1080p.mkv", "drama", "10005"}, {"Drama - Episode 12 [HD] 2024.mp4", "drama", "12"}, {"Drama_Ep-3_x264.mp4", "drama", "3"}, {"Drama EP07.mp4", "drama", "7"},
+                {"Drama Season 2 Episode 10.mp4", "drama", "20010"}, {"ڈرامہ قسط نمبر ۳.mp4", "ڈرامہ", "3"}, {"02. Basics.mp4", "", "2"}, {"Drama 12 (1).mp4", "drama", "12"}, {"Film Part 2.mp4", "film", "2"},
+                {"Episode 5 Part 2.mp4", "", "5"}}) {
+            assertEquals(s[0], s[1] + " " + s[2], Episode.of(s[0]).series + " " + Episode.of(s[0]).number);
+        }
+        for (String s : new String[] {"VID_20270101_120000.mp4", "Screenrecorder-2027-01-01-09-01-34-775.mp4", "VID-20270101-WA0003.mp4", "IMG_0012.MOV", "Film 2024 1080p.mp4", "Holiday.mp4", "1000012345.mp4"}) {
+            assertEquals(s, -1, Episode.of(s).number);
+        }
+        java.util.List<Video> v = new java.util.ArrayList<>(java.util.Arrays.asList(named("Drama Ep 10.mp4", 9), named("Drama Ep 2 HD.mp4", 3), named("New.mp4", 8), named("Old.mp4", 1), named("Drama Ep 1.mp4", 5)));
+        Library.sort(v, 0);
+        assertEquals("Drama Ep 1.mp4, Drama Ep 2 HD.mp4, Drama Ep 10.mp4, New.mp4, Old.mp4", names(v));
+        Library.sort(v, 5);
+        assertEquals("Drama Ep 10.mp4, New.mp4, Drama Ep 1.mp4, Drama Ep 2 HD.mp4, Old.mp4", names(v));
+    }
+
     @Test public void whereVideosMayGo() {
         assertEquals("Movies/A", Library.target("Phone/Movies/A", false));
         assertEquals("DCIM", Library.target("Phone/DCIM", false));

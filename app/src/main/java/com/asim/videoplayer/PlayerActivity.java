@@ -965,7 +965,7 @@ public class PlayerActivity extends AppCompatActivity {
         MediaItem m = exo.getCurrentMediaItem();
         if (m == null || isFinishing()) return;
         for (Throwable t = e; t != null; t = t.getCause()) {
-            if (!(t instanceof Sealed.Locked)) continue;
+            if (!(t instanceof Sealed.Locked) || isCopy(m)) continue;
             Sealed.Locked l = (Sealed.Locked) t;
             if (l.free) openFree(l.uri);
             else askPassword(l.uri);
@@ -1241,12 +1241,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (m == null || exo.isCurrentMediaItemSeekable() || fixer.busy() || isCopy(m) || m.mediaId.equals(unfixable)) return;
         Uri uri = Uri.parse(m.mediaId);
         if (isWeb(uri)) return;
-        if (guarded) { // the copy would be one that every player can read
-            cannotFix(m.mediaId);
-            return;
-        }
-        if (fixer.ready(m.mediaId)) useCopy(m.mediaId, fixer.copyFor(m.mediaId));
-        else if (fixer.hasRoom(uri)) fixer.start(m.mediaId, uri);
+        Sealed s = Sealed.known(uri); // then the copy is encrypted, too
+        if (fixer.ready(m.mediaId) && (s == null || s.unlock(fixer.copyFor(m.mediaId)))) useCopy(m.mediaId, fixer.copyFor(m.mediaId));
+        else if (fixer.hasRoom(uri, s != null)) fixer.start(m.mediaId, uri, s);
         else {
             unfixable = m.mediaId;
             prep("Not enough storage to prepare seeking", true);

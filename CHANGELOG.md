@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.9.6
+
+- Seeking works in Novex-only videos that were made from a file without an index, too. As for ordinary videos, a repaired copy is made once; this one is encrypted like the video.
+- Episodes come by their number: 1, 2, 3 ... 10, also when they were downloaded in another order. "Next" in the player follows it.
+  The series stands where its newest episode would be. "Sort by" > "Newest first, always" is how it was before.
+
 ## 3.9.5
 
 - The app opens with the list of the last time, and not with an empty screen. What has changed on the phone since then follows a moment later.

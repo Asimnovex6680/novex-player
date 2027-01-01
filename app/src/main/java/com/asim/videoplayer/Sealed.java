@@ -3,6 +3,8 @@ package com.asim.videoplayer;
 import android.content.Context;
 import android.net.Uri;
 import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -174,6 +176,21 @@ final class Sealed {
         long there = SeekFixer.size(c, uri);
         if (there > 0 && there < s.size()) throw new Refused("This file is incomplete. Copy or download it again");
         open.put(uri, s);
+    }
+
+    /** For the repaired copy of this video, see SeekFixer: nothing but this one can open it. */
+    Sealed again(long length) throws GeneralSecurityException { return with(key.getEncoded(), length); }
+
+    /** Lets the player read such a copy. False when it is not one of this video, or not whole. */
+    boolean unlock(File copy) {
+        try (InputStream in = new FileInputStream(copy)) {
+            Sealed s = read(in, null, key.getEncoded());
+            if (s.size() != copy.length()) return false;
+            open.put(Uri.fromFile(copy), s);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
     }
 
     /** Different for every file ever made, and the same for all copies of it. */
