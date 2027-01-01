@@ -94,6 +94,7 @@ public class MainActivity extends AppCompatActivity {
     private Panel panel;
 
     private ActivityResultLauncher<String[]> picker, permission;
+    private ActivityResultLauncher<Uri> folderPicker;
     private ActivityResultLauncher<IntentSenderRequest> writer;
 
     private final Runnable reload = this::load;
@@ -163,6 +164,11 @@ public class MainActivity extends AppCompatActivity {
 
         picker = registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
             if (uri != null) play(uri, Collections.emptyList());
+        });
+        folderPicker = registerForActivityResult(new ActivityResultContracts.OpenDocumentTree(), uri -> {
+            if (uri == null) return;
+            if (Novex.allow(this, uri)) findNovex();
+            else toast("This folder cannot be used");
         });
         permission = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), r -> {
             if (allowed()) {
@@ -277,6 +283,7 @@ public class MainActivity extends AppCompatActivity {
         withoutHidden();
         if (dirty || !loaded || access != access()) load(); // the permission may have been changed in the settings
         else show(false); // refresh the watched bars after coming back from the player
+        Novex.look(this);
     }
 
     @Override protected void onResume() {
@@ -596,6 +603,7 @@ public class MainActivity extends AppCompatActivity {
         Options o = p.rows;
         o.section("Open");
         o.row(R.drawable.op_file, "Open file", null, this::pick);
+        o.row(R.drawable.op_lock, "Find Novex videos", "Show the .novex files of a folder", null, this::novexFolders);
         o.row(R.drawable.op_link, "Network stream", "Play a video from a link", null, this::streams);
         if (Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_receive, "Receive from Novex nearby", "Videos from another phone, without internet", null, () -> startActivity(new Intent(this, ReceiveActivity.class)));
         o.section("View");
@@ -614,6 +622,41 @@ public class MainActivity extends AppCompatActivity {
         });
         o.row(R.drawable.op_settings, "Settings", null, () -> startActivity(new Intent(this, SettingsActivity.class)));
         p.show();
+    }
+
+    private void novexFolders() {
+        Panel p = panel = new Panel(this, "Find Novex videos", false);
+        List<Uri> folders = Novex.folders(this);
+        p.rows.row(R.drawable.op_add, "Choose a folder", "With all folders in it. New .novex files there appear by themselves. Android does not allow the whole phone or all of Download, only folders inside", null, () -> {
+            try {
+                folderPicker.launch(null);
+            } catch (ActivityNotFoundException e) {
+                toast("This phone has no app to choose a folder");
+            }
+        });
+        if (!folders.isEmpty()) {
+            p.rows.row(R.drawable.op_repeat, "Look again", null, this::findNovex);
+            p.rows.section("Folders");
+        }
+        for (Uri f : folders) {
+            p.rows.row(R.drawable.op_folder, Novex.folderName(f).replace("/", " / "), "Tap to remove", null, () -> new AlertDialog.Builder(this).setTitle("Remove this folder?")
+                    .setMessage("Its videos are no longer shown in Novex Player. Nothing is deleted.").setPositiveButton("Remove", (d, w) -> {
+                        Novex.forgetFolder(this, f);
+                        load();
+                    }).setNegativeButton("Cancel", null).show());
+        }
+        p.show();
+    }
+
+    private void findNovex() {
+        toast("Looking for Novex videos...");
+        io.execute(() -> {
+            int n = new Novex(this).find();
+            handler.post(() -> {
+                toast(n == 0 ? "No new Novex videos found" : n == 1 ? "1 Novex video found" : n + " Novex videos found");
+                load();
+            });
+        });
     }
 
     private void choose(String heading, List<String> names, List<Runnable> acts) {
@@ -815,11 +858,12 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         Panel p = panel = new Panel(this, v.folder, false);
-        String place = v.folderId == Library.NOVEX ? "Novex-only videos. This is a list of the app, not a folder on the phone. Where a video is: see its Details" : Library.places.get(v.folderId);
+        String place = v.folderId == Library.NOVEX ? "All Novex-only videos, from different folders. Where a video is: see its Details" : Library.places.get(v.folderId);
         if (place != null) p.rows.row(R.drawable.op_info, v.folderId == Library.NOVEX ? "What is in here" : "Location", place.replace("/", " / "), null, () -> {});
         List<Video> in = new ArrayList<>(all);
         in.removeIf(x -> x.folderId != v.folderId);
-        if (v.folderId != Library.NOVEX) copyAndMove(p.rows, in, "Copy all to another folder", "Move all to another folder");
+        if (v.folderId == Library.NOVEX) p.rows.row(R.drawable.op_add, "Find more on this phone", "Show the .novex files of a folder", null, this::novexFolders);
+        else copyAndMove(p.rows, in, "Copy all to another folder", "Move all to another folder");
         p.rows.row(R.drawable.op_hidden, "Hide this folder", "Only in this app. Nothing is deleted", null, () -> {
             store.hideFolder(v.folderId, v.folder);
             withoutHidden();

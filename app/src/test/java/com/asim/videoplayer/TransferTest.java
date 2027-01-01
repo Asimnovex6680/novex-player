@@ -63,12 +63,17 @@ public class TransferTest {
         SealedTest.Media.made = new File(context.getFilesDir(), "arrived");
         SealedTest.Media.video = SealedTest.Media.made;
         SealedTest.Media.made.createNewFile();
+        SealedTest.Media.novex = new File(context.getFilesDir(), "arrived.novex");
+        SealedTest.Media.novex.createNewFile();
         Robolectric.setupContentProvider(SealedTest.Media.class, "media");
         sender = new Transfer.Sender(context, offer, videos, (i, c, n, d, s) -> {}, stored::incrementAndGet);
         offer.hosts = HERE;
     }
 
-    @After public void after() { sender.close(); }
+    @After public void after() {
+        sender.close();
+        SealedTest.Media.novex = null;
+    }
 
     private static void until(BooleanSupplier ok) throws Exception {
         for (int i = 0; i < 1500 && !ok.getAsBoolean(); i++) {
@@ -87,7 +92,8 @@ public class TransferTest {
         assertEquals(1, kept.size());
         assertEquals("Episode 1", kept.get(0).name);
         assertEquals(2000, kept.get(0).duration);
-        assertArrayEquals(closed, Files.readAllBytes(new File(kept.get(0).uri.getPath()).toPath()));
+        assertEquals("content://media/external/downloads/10", kept.get(0).uri.toString()); // where a file manager sees it
+        assertArrayEquals(closed, Files.readAllBytes(SealedTest.Media.novex.toPath()));
     }
 
     @Test public void bothKindsArrive() throws Exception {

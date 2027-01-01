@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.9.2
+
+- "Novex videos" shows .novex files from everywhere: those made with this app wherever a file manager moved them, and all that lie in a folder you choose, also in the folders inside it
+  (3-dot menu > "Find Novex videos"). New ones there appear by themselves. Android lets an app see other files of this kind only in folders that the user has chosen.
+- Novex-only videos that were received from another phone or opened from another app are kept in Download/Novex Player and not inside the app, so file managers see them and they survive uninstalling.
+- "NOVEX" stands next to every Novex-only video.
+
 ## 3.9.1
 
 - "Details" says where a video is, with the full file name. For Novex-only videos too: in Download/Novex Player, or inside the app, where file managers cannot look.

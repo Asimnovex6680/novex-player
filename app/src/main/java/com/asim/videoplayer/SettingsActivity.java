@@ -257,7 +257,7 @@ public class SettingsActivity extends AppCompatActivity {
         choice(R.drawable.op_sort, "Sort by", Library.SORTS, "sort", 0);
         duration();
         toggle(R.drawable.op_history, "Continue watching", "All half-watched videos in a folder at the top", "unfinished", true);
-        toggle(R.drawable.op_lock, "Keep Novex videos", "Novex-only videos opened from other apps are copied into \"Novex videos\"", "keepNovex", true);
+        toggle(R.drawable.op_lock, "Keep Novex videos", "A copy of Novex-only videos opened from other apps, in Download/Novex Player", "keepNovex", true);
         o.section("Folders");
         Map<Long, String> hidden = store.hiddenFolders();
         o.row(R.drawable.op_hidden, "Hidden folders", hidden.isEmpty() ? "To hide a folder, touch and hold it in the library" : "Tap to show a folder again",

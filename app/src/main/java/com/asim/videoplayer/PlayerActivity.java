@@ -1099,9 +1099,15 @@ public class PlayerActivity extends AppCompatActivity {
         MediaItem m = exo.getCurrentMediaItem();
         Uri uri = Uri.parse(m.mediaId);
         Sealed s = Sealed.known(uri);
-        if (s == null || secret() || m.mediaId.equals(keeping) || Novex.here(this, uri) || !store.is("keepNovex", true)) return;
+        if (s == null || secret() || m.mediaId.equals(keeping)) return;
+        boolean here = Novex.here(this, uri);
+        if (!here && !store.is("keepNovex", true)) return;
         keeping = m.mediaId;
         Format f = exo.getVideoFormat();
+        if (here) {
+            new Novex(this).learn(uri, duration(), f == null ? 0 : f.width, f == null ? 0 : f.height);
+            return;
+        }
         new Novex(this).keep(uri, s, Util.fileName(String.valueOf(title.getText()).replaceAll("(?i)\\.novex$", "")), duration(), f == null ? 0 : f.width, f == null ? 0 : f.height, () -> {
             if (exo == null || isDestroyed()) return;
             savePosition();

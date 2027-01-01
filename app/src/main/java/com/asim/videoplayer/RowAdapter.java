@@ -136,7 +136,7 @@ final class RowAdapter extends ListAdapter<Row, RowAdapter.Holder> {
         h.more.setContentDescription("Video options");
         h.name.setText(v.name);
         String res = v.height > 0 && v.width > 0 ? Math.min(v.width, v.height) + "p  •  " : "";
-        h.sub.setText((r.favourite ? "★  " : "") + (r.watched < 0 ? "NEW  •  " : "") + res + Util.size(v.size));
+        h.sub.setText((r.favourite ? "★  " : "") + (r.watched < 0 ? "NEW  •  " : "") + (v.folderId == Library.NOVEX ? "NOVEX  •  " : "") + res + Util.size(v.size));
         h.duration.setText(Util.time(v.duration));
         h.duration.setVisibility(v.duration > 0 && !hideTimes ? View.VISIBLE : View.GONE);
         h.watched.setVisibility(r.watched > 0 ? View.VISIBLE : View.GONE);

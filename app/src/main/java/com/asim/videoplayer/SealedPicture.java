@@ -37,6 +37,28 @@ final class SealedPicture extends MediaDataSource {
         }
     }
 
+    /** Length, width and height. Zeros when a password is needed, or the file is not a video. */
+    static long[] about(Context c, Uri uri) {
+        MediaMetadataRetriever r = new MediaMetadataRetriever();
+        try (ParcelFileDescriptor d = c.getContentResolver().openFileDescriptor(uri, "r"); FileInputStream in = new FileInputStream(d.getFileDescriptor())) {
+            r.setDataSource(new SealedPicture(Sealed.read(c, uri, null), in.getChannel()));
+            return new long[] {number(r, MediaMetadataRetriever.METADATA_KEY_DURATION), number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH), number(r, MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)};
+        } catch (IOException | RuntimeException e) {
+            return new long[3];
+        } finally {
+            try {
+                r.release();
+            } catch (IOException | RuntimeException e) {
+                // nothing to save
+            }
+        }
+    }
+
+    private static long number(MediaMetadataRetriever r, int key) {
+        String s = r.extractMetadata(key);
+        return s == null ? 0 : Long.parseLong(s);
+    }
+
     @Override public synchronized int readAt(long position, byte[] to, int offset, int size) throws IOException {
         if (position >= sealed.length) return -1;
         size = (int) Math.min(size, sealed.length - position);
