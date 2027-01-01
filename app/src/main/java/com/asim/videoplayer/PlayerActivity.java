@@ -345,6 +345,7 @@ public class PlayerActivity extends AppCompatActivity {
     private void guard(boolean on) {
         if (on == guarded) return;
         guarded = on;
+        showSaveAudio();
         exo.setAudioAttributes(sound(on), true);
         if (secret()) return;
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
@@ -478,7 +479,12 @@ public class PlayerActivity extends AppCompatActivity {
         click(R.id.nextBtn, this::next);
         click(R.id.rotateBtn, this::rotate);
         click(R.id.aspectBtn, this::nextAspect);
-        click(R.id.pipBtn, this::enterPip);
+        click(R.id.saveAudioBtn, () -> {
+            if (Build.VERSION.SDK_INT < 29 || !canSaveAudio()) return;
+            if (Saver.busy()) osd("Still saving. To stop it: More options > Stop saving");
+            else if (!seekable() && !fixer.busy()) osd("The audio of this video cannot be saved");
+            else save(true);
+        });
         click(R.id.lockBtn, () -> lock(true));
         click(R.id.decoderBtn, () -> setSoftware(!softwareDecoder, true));
         click(R.id.speedBtn, this::speedDialog);
@@ -487,7 +493,6 @@ public class PlayerActivity extends AppCompatActivity {
         click(R.id.moreBtn, this::moreDialog);
         click(R.id.durationText, () -> store.set("remaining", !store.is("remaining", false)));
         unlockBtn.setOnClickListener(v -> lock(false));
-        if (!pipSupported()) findViewById(R.id.pipBtn).setVisibility(View.GONE);
 
         seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar b, int p, boolean user) {
@@ -936,6 +941,7 @@ public class PlayerActivity extends AppCompatActivity {
         }
 
         @Override public void onTracksChanged(@NonNull Tracks tracks) {
+            showSaveAudio();
             if (newSubtitle != null) {
                 for (Tracks.Group g : tracks.getGroups()) {
                     if (g.getType() != C.TRACK_TYPE_TEXT || !newSubtitle.equals(g.getTrackFormat(0).label)) continue;
@@ -1907,6 +1913,7 @@ public class PlayerActivity extends AppCompatActivity {
         boolean many = exo.getMediaItemCount() > 1, picture = exo.getVideoSize().width > 0;
         o.section("Quick settings");
         o.toggle(R.drawable.op_timer, "Duration", "Times and seek bar", !store.hideTimes(), on -> toggleTimes());
+        if (pipSupported()) o.row(R.drawable.op_pip, "Picture-in-picture", "Small window over other apps", null, this::enterPip);
         if (many) o.toggle(R.drawable.op_next, "Autoplay next video", null, autoNext(), on -> store.set("autoNext", on));
         if (!secret()) o.toggle(R.drawable.op_headphones, "Background audio", null, store.is("background", false), on -> store.set("background", on));
 
@@ -1956,7 +1963,7 @@ public class PlayerActivity extends AppCompatActivity {
         } else if (q && !isWeb(Uri.parse(m.mediaId))) {
             o.section("Save");
             o.row(R.drawable.op_cut, "Save A-B clip", "Movies/Novex Player", null, () -> save(false));
-            if (playingSound() != null) o.row(R.drawable.op_music, "Save audio only", "Music/Novex Player, m4a", null, () -> save(true));
+            if (canSaveAudio()) o.row(R.drawable.op_music, "Save audio", "Music/Novex Player, m4a", null, () -> save(true));
         }
 
         o.section("More");
@@ -2182,6 +2189,14 @@ public class PlayerActivity extends AppCompatActivity {
         }
         return null;
     }
+
+    private boolean canSaveAudio() {
+        MediaItem m = exo == null ? null : exo.getCurrentMediaItem();
+        return m != null && Build.VERSION.SDK_INT >= 29 && !secret() && !guarded && !isWeb(Uri.parse(m.mediaId)) && playingSound() != null;
+    }
+
+    /** Its place stays, so that the play button is in the middle. */
+    private void showSaveAudio() { findViewById(R.id.saveAudioBtn).setVisibility(canSaveAudio() ? View.VISIBLE : View.INVISIBLE); }
 
     @RequiresApi(29)
     private void save(boolean soundOnly) {

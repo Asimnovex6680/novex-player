@@ -12,6 +12,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
+import android.view.View;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig;
@@ -107,6 +108,35 @@ public class SeekFixerTest {
             File whole = new File(context.getFilesDir(), "stopped." + k);
             Files.write(whole.toPath(), film());
             assertFalse("cancelled", SeekIndex.make(context, Uri.fromFile(whole), null, n -> false));
+        }
+    }
+
+    /** The small button under the video: for one with sound, but not for a Novex-only one. */
+    @Test public void saveAudioButton() throws Exception {
+        Sealed.appKey = new byte[32];
+        byte[] film;
+        try (InputStream in = getClass().getResourceAsStream("/sound.mp4")) { film = in.readAllBytes(); }
+        ByteArrayOutputStream closed = new ByteArrayOutputStream();
+        Sealed.create(null, film.length).write(new ByteArrayInputStream(film), closed, n -> true);
+        for (boolean sealed : new boolean[] {true, false}) {
+            File f = new File(context.getFilesDir(), sealed ? "button.novex.mp4" : "button.mp4");
+            Files.write(f.toPath(), sealed ? closed.toByteArray() : film);
+            ActivityController<PlayerActivity> c = Robolectric.buildActivity(PlayerActivity.class, new Intent(Intent.ACTION_VIEW, Uri.fromFile(f))).setup();
+            View button = c.get().findViewById(R.id.saveAudioBtn);
+            Player p = ((PlayerView) c.get().findViewById(R.id.playerView)).getPlayer();
+            p.pause();
+            for (int i = 0; i < 500 && p.getCurrentTracks().isEmpty(); i++) {
+                shadowOf(getMainLooper()).idleFor(Duration.ofMillis(10));
+                Thread.sleep(5);
+            }
+            shadowOf(getMainLooper()).idle();
+            assertFalse(p.getCurrentTracks().isEmpty());
+            assertEquals(sealed ? View.INVISIBLE : View.VISIBLE, button.getVisibility());
+            button.performClick();
+            assertEquals(!sealed, Saver.busy());
+            Saver.cancel();
+            assertFalse(Saver.busy());
+            c.pause().stop().destroy();
         }
     }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.9.9
+
+- A small button under the video saves its audio, next to "Aspect ratio". It is only there when the audio can be saved. Picture-in-picture is now in "More options", at the top.
+
 ## 3.9.8
 
 - "Sort by" has a clear "Episode number (1, 2, 3)" and a plain "Newest first". With the first one, other videos are still the newest first.
