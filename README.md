@@ -13,7 +13,7 @@ Rebuilt from the 1.2 APK, because its source was not available.
 | `SubtitleLook` | size, color and place of subtitles, in the player and in the preview |
 | `SteadyVideo` | the video renderer: keeps videos even (works around faults of Media3 1.8, see there before an update) |
 | `Gestures` | swipes, double tap, hold, pinch |
-| `SeekFixer` | makes an indexed copy of files that cannot seek |
+| `SeekIndex`, `SeekFixer` | files that cannot seek: makes the missing index, or else a copy that has one |
 | `Episode` | reads the series and the episode number from the name of a file, for the order |
 | `PlaybackService` | sound in the background and the media notification |
 | `AudioFx` | volume boost and equalizer |

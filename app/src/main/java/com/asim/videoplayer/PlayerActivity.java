@@ -150,6 +150,7 @@ public class PlayerActivity extends AppCompatActivity {
     private ActivityResultLauncher<String[]> subtitlePicker;
 
     private boolean started, resumeOnStart, userRotated, softwareDecoder, triedSoftware, triedSound, inPip, playIconIsPause = true;
+    private long wanted; // where to go on, as soon as the video can seek
     private String unfixable; // key of the video that cannot be made seekable
     private long shownSec = -1, shownDuration = -1, lastSave, lastRecovery;
     private int aspect;
@@ -298,6 +299,18 @@ public class PlayerActivity extends AppCompatActivity {
         fx = new AudioFx(store.prefs);
         fixer = new SeekFixer(this, handler, new SeekFixer.Listener() {
             @Override public void progress(int percent) { prep("Preparing seeking... " + percent + "%", false); }
+            @Override public void indexed(String key) {
+                hidePrep.run();
+                MediaItem m = exo == null ? null : exo.getCurrentMediaItem();
+                if (m == null || !m.mediaId.equals(key)) return;
+                exo.stop(); // keeps the position
+                if (wanted > position() && position() < 10_000) exo.seekTo(wanted); // before, it could only begin at the beginning
+                exo.prepare();
+            }
+            @Override public void noRoom(String key) {
+                unfixable = key;
+                prep("Not enough storage to prepare seeking", true);
+            }
             @Override public void done(String key, File copy) {
                 hidePrep.run();
                 useCopy(key, copy);
@@ -670,8 +683,8 @@ public class PlayerActivity extends AppCompatActivity {
                 .setLoadControl(new DefaultLoadControl.Builder().setTargetBufferBytes((int) Math.min(64L << 20, Runtime.getRuntime().maxMemory() / 4)).build())
                 .setMediaSourceFactory(new SubtitleSources(this, new DefaultMediaSourceFactory(
                         // many http links send the player on to https
-                        SealedSource.factory(new DefaultDataSource.Factory(this, new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true))), new DefaultExtractorsFactory()
-                        .setConstantBitrateSeekingEnabled(true).setConstantBitrateSeekingAlwaysEnabled(true)), () -> delayedText.delayUs))
+                        SealedSource.factory(new DefaultDataSource.Factory(this, new DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true))), SeekIndex.extractors(new DefaultExtractorsFactory()
+                        .setConstantBitrateSeekingEnabled(true).setConstantBitrateSeekingAlwaysEnabled(true))), () -> delayedText.delayUs))
                 // pause for calls and other players, and when the headphones come out
                 .setAudioAttributes(sound(false), true)
                 .setHandleAudioBecomingNoisy(store.is("noisy", true))
@@ -1001,6 +1014,11 @@ public class PlayerActivity extends AppCompatActivity {
             replaceUri(Uri.parse(m.mediaId));
             return;
         }
+        if (e.errorCode >= 3000 && e.errorCode < 4000 && SeekIndex.has(Uri.parse(m.mediaId))) { // perhaps because of our index
+            SeekIndex.drop(Uri.parse(m.mediaId));
+            exo.prepare();
+            return;
+        }
         if (e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) { // paused too long: on with what is live now
             exo.seekToDefaultPosition();
             exo.prepare();
@@ -1243,10 +1261,9 @@ public class PlayerActivity extends AppCompatActivity {
         if (isWeb(uri)) return;
         Sealed s = Sealed.known(uri); // then the copy is encrypted, too
         if (fixer.ready(m.mediaId) && (s == null || s.unlock(fixer.copyFor(m.mediaId)))) useCopy(m.mediaId, fixer.copyFor(m.mediaId));
-        else if (fixer.hasRoom(uri, s != null)) fixer.start(m.mediaId, uri, s);
         else {
-            unfixable = m.mediaId;
-            prep("Not enough storage to prepare seeking", true);
+            wanted = store.resumes() ? store.resumeFrom(m.mediaId) : 0;
+            fixer.start(m.mediaId, uri, s);
         }
     }
 

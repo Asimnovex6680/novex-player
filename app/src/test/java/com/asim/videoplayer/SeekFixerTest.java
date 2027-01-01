@@ -4,6 +4,7 @@ import static android.os.Looper.getMainLooper;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -23,6 +24,7 @@ import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.function.BooleanSupplier;
 import org.junit.After;
 import org.junit.Before;
@@ -40,8 +42,8 @@ public class SeekFixerTest {
 
     private final Context context = ApplicationProvider.getApplicationContext();
     private final File file = new File(context.getFilesDir(), "film.mp4");
-    private final Uri uri = Uri.fromFile(file);
-    private final File copy = SeekFixer.copyFor(context, uri.toString());
+    private Uri uri = Uri.fromFile(file);
+    private File copy = SeekFixer.copyFor(context, uri.toString());
 
     @Before public void before() {
         MediaCodecUtil.clearDecoderInfoCache(); // the tests before had none, and Media3 remembers that
@@ -50,7 +52,9 @@ public class SeekFixerTest {
 
     @After public void after() { SeekFixer.muxer = null; }
 
-    private byte[] film() throws Exception { try (InputStream in = getClass().getResourceAsStream("/noindex.mp4")) { return in.readAllBytes(); } }
+    private String kind = "flv"; // the one that needs a copy
+
+    private byte[] film() throws Exception { try (InputStream in = getClass().getResourceAsStream("/noindex." + kind)) { return in.readAllBytes(); } }
 
     private static void until(BooleanSupplier ok) throws Exception {
         for (int i = 0; i < 1500 && !ok.getAsBoolean(); i++) {
@@ -71,11 +75,39 @@ public class SeekFixerTest {
         player.seekTo(900_000);
         until(() -> player.getPlaybackState() == Player.STATE_READY);
         assertEquals(900_000, player.getCurrentPosition(), 11_000);
-        byte[] made = Files.readAllBytes(copy.toPath());
+        byte[] made = copy.exists() ? Files.readAllBytes(copy.toPath()) : null;
         for (String s : context.getCacheDir().list()) assertFalse("nothing half done stays: " + s, s.startsWith("seek_tmp"));
         a.finish();
         c.pause().stop().destroy();
         return made;
+    }
+
+    @Test public void withoutACopy() throws Exception {
+        Sealed.appKey = new byte[32];
+        for (String k : new String[] {"mp4", "mkv"}) {
+            kind = k;
+            Files.write(file.toPath(), film());
+            SeekIndex.drop(uri); // that of the film before
+            assertFalse(SeekIndex.make(context, uri, null, n -> true)); // and not tried again
+            File other = new File(context.getFilesDir(), "other." + k), closed = new File(context.getFilesDir(), "closed." + k);
+            Files.write(other.toPath(), film());
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            Sealed.create(null, film().length).write(new ByteArrayInputStream(film()), out, n -> true);
+            Files.write(closed.toPath(), out.toByteArray());
+            for (File f : new File[] {other, closed}) {
+                uri = Uri.fromFile(f);
+                copy = SeekFixer.copyFor(context, uri.toString());
+                assertNull("no copy", jump());
+                assertTrue(SeekIndex.has(uri));
+            }
+            byte[] cut = Arrays.copyOf(film(), film().length * 2 / 3); // a download that stopped
+            File part = new File(context.getFilesDir(), "part." + k);
+            Files.write(part.toPath(), cut);
+            assertTrue(SeekIndex.make(context, Uri.fromFile(part), null, n -> true));
+            File whole = new File(context.getFilesDir(), "stopped." + k);
+            Files.write(whole.toPath(), film());
+            assertFalse("cancelled", SeekIndex.make(context, Uri.fromFile(whole), null, n -> false));
+        }
     }
 
     @Test public void ordinary() throws Exception {

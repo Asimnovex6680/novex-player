@@ -1,5 +1,10 @@
 # Changelog
 
+## 3.9.7
+
+- "Preparing seeking" takes moments, also for long videos: for mp4 in fragments, MKV and WebM the app makes the missing index by itself. No copy, no storage, and Novex-only videos stay as they are.
+  Such a video also goes on where you stopped. Other formats (FLV, AVI) still need a copy.
+
 ## 3.9.6
 
 - Seeking works in Novex-only videos that were made from a file without an index, too. As for ordinary videos, a repaired copy is made once; this one is encrypted like the video.
