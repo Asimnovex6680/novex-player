@@ -30,7 +30,7 @@ import java.util.Set;
 
 /** Reads every video on the phone from MediaStore. Call off the main thread. */
 final class Library {
-    static final String[] SORTS = {"Newest first, episodes by number", "Oldest first", "Name (A-Z)", "Largest first", "Longest first", "Newest first, always"};
+    static final String[] SORTS = {"Episode number (1, 2, 3)", "Oldest first", "Name (A-Z)", "Largest first", "Longest first", "Newest first"};
 
     static final int BY_NAME = 2, BY_SIZE = 3;
 
@@ -211,27 +211,6 @@ final class Library {
         return out;
     }
 
-    /** A series comes as one block, where its newest episode would be: 1, 2, 3 and so on. */
-    private static void episodes(List<Video> v) {
-        Map<String, List<Video>> series = new HashMap<>();
-        for (Video x : v) if (Episode.of(x.name).number >= 0) series.computeIfAbsent(x.folderId + Episode.of(x.name).series, k -> new ArrayList<>()).add(x);
-        List<Video> out = new ArrayList<>();
-        for (Video x : v) {
-            Episode e = Episode.of(x.name);
-            List<Video> all = e.number < 0 ? null : series.get(x.folderId + e.series);
-            if (all == null) out.add(x);
-            else if (!all.isEmpty()) {
-                all.sort((a, b) -> {
-                    int c = Integer.compare(Episode.of(a.name).number, Episode.of(b.name).number);
-                    return c != 0 ? c : Util.compareNames(a.name, b.name);
-                });
-                out.addAll(all);
-                all.clear(); // done
-            }
-        }
-        for (int i = 0; i < out.size(); i++) v.set(i, out.get(i));
-    }
-
     static void sort(List<Video> v, int how) {
         Comparator<Video> c;
         switch (how) {
@@ -242,6 +221,6 @@ final class Library {
             default: c = (a, b) -> Long.compare(b.date, a.date);
         }
         v.sort(c);
-        if (how == 0) episodes(v);
+        if (how == 0) Episode.sort(v);
     }
 }

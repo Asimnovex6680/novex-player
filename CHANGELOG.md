@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.9.8
+
+- "Sort by" has a clear "Episode number (1, 2, 3)" and a plain "Newest first". With the first one, other videos are still the newest first.
+- Many more names are understood: "Drama 3 720", "videoplayback (3)", and a series whose files are not all named the same way ("ARY Drama Ep 2", "Drama Full Ep 1").
+  In "Videos", a series is together even if its files are in several folders.
+
 ## 3.9.7
 
 - "Preparing seeking" takes moments, also for long videos: for mp4 in fragments, MKV and WebM the app makes the missing index by itself. No copy, no storage, and Novex-only videos stay as they are.

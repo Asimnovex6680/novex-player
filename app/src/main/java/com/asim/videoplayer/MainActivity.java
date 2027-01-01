@@ -431,6 +431,8 @@ public class MainActivity extends AppCompatActivity {
         if (!in.isEmpty()) rows.add(new Row(new Video(in.get(0).uri, name, id, name, 0, 0, 0, 0, 0), in, bytes, 0));
     }
 
+    private static long newest(List<Video> folder) { return folder.stream().mapToLong(v -> v.date).max().orElse(0); }
+
     private void show(boolean toTop) {
         List<Video> videos = visible();
         if (openFolder != null && videos.isEmpty() && query().isEmpty() && loaded) { // its last video was deleted
@@ -460,6 +462,7 @@ public class MainActivity extends AppCompatActivity {
             }
             // The other orders already come out right: by the first video of each folder.
             int sort = store.prefs.getInt("sort", 0);
+            if (sort == 0) rows.sort((a, b) -> Long.compare(newest(groups.get(b.video.folderId)), newest(groups.get(a.video.folderId)))); // a series can be in more than one
             if (sort == Library.BY_NAME) rows.sort((a, b) -> Util.compareNames(a.video.folder, b.video.folder));
             if (sort == Library.BY_SIZE) rows.sort((a, b) -> Long.compare(b.bytes, a.bytes));
         } else {

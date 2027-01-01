@@ -36,8 +36,41 @@ public class UtilTest {
         java.util.List<Video> v = new java.util.ArrayList<>(java.util.Arrays.asList(named("Drama Ep 10.mp4", 9), named("Drama Ep 2 HD.mp4", 3), named("New.mp4", 8), named("Old.mp4", 1), named("Drama Ep 1.mp4", 5)));
         Library.sort(v, 0);
         assertEquals("Drama Ep 1.mp4, Drama Ep 2 HD.mp4, Drama Ep 10.mp4, New.mp4, Old.mp4", names(v));
+        for (int other : new int[] {1, 2, 3, 4, 5}) { // there and back again
+            Library.sort(v, other);
+            Library.sort(v, 0);
+            assertEquals("Drama Ep 1.mp4, Drama Ep 2 HD.mp4, Drama Ep 10.mp4, New.mp4, Old.mp4", names(v));
+        }
         Library.sort(v, 5);
         assertEquals("Drama Ep 10.mp4, New.mp4, Drama Ep 1.mp4, Drama Ep 2 HD.mp4, Old.mp4", names(v));
+    }
+
+    /** Each line is the right order. They come in as if downloaded in another one. */
+    @Test public void episodesAmongOthers() {
+        for (String[] s : new String[][] {{"Drama 1 720.mp4", "Drama 2 720.mp4", "Drama 3 480.mp4", "Drama 10 720.mp4"},
+                {"videoplayback (1).mp4", "videoplayback (2).mp4", "videoplayback (3).mp4", "videoplayback (10).mp4"},
+                {"Drama Full Ep 1.mp4", "ARY Drama Ep 2.mp4", "Drama Ep 3 12-01-2027.mp4", "New Drama Ep 10.mp4"},
+                {"Drama.Ep.01", "Drama.E02", "Drama.Ep.3", "Drama.Ep.10"},
+                {"Drama S1 1.mp4", "Drama S1 2.mp4", "Drama S1 10.mp4", "Drama S2 1.mp4"},
+                {"Drama Ep 1.novex.mp4", "Drama Ep 2.mp4", "Drama Ep 3.novex.mp4", "Drama Ep 10.mp4"},
+                // not episodes: the newest first, which is 2, 1, 10, 3 in "named" below
+                {"VID_20270101_110000.mp4", "VID_20270101_100000.mp4", "VID_20270101_190000.mp4", "VID_20270101_120000.mp4"},
+                {"WhatsApp Video 2027-01-02 at 10.11.12.mp4", "WhatsApp Video 2027-01-01 at 10.11.12.mp4", "WhatsApp Video 2027-01-09 at 10.11.12.mp4", "WhatsApp Video 2027-01-03 at 10.11.12.mp4"},
+                {"IMG_0011.MOV", "IMG_0010.MOV", "IMG_0019.MOV", "IMG_0012.MOV"}}) {
+            boolean camera = s[0].matches("(VID|WhatsApp|IMG).*");
+            java.util.List<Video> v = new java.util.ArrayList<>(java.util.Arrays.asList(named(s[2], camera ? 2 : 9), named(s[3], camera ? 1 : 7), named(s[0], camera ? 4 : 3), named(s[1], camera ? 3 : 8)));
+            Library.sort(v, 0);
+            assertEquals(String.join(", ", s), names(v));
+        }
+        java.util.List<Video> two = new java.util.ArrayList<>(java.util.Arrays.asList(named("Drama Ep 1.mp4", 1), named("Drama Returns Ep 1.mp4", 4), named("Drama Ep 2.mp4", 2), named("Drama Returns Ep 2.mp4", 3)));
+        Library.sort(two, 0);
+        assertEquals("another series", "Drama Returns Ep 1.mp4, Drama Returns Ep 2.mp4, Drama Ep 1.mp4, Drama Ep 2.mp4", names(two));
+        java.util.List<Video> many = new java.util.ArrayList<>();
+        for (int i = 0; i < 5000; i++) many.add(named("Drama number" + i % 700 + "x Ep " + i / 7 + ".mp4", i * 7919L % 5000));
+        long began = System.nanoTime();
+        Library.sort(many, 0);
+        assertTrue("slow", System.nanoTime() - began < 3_000_000_000L);
+        assertEquals(5000, new java.util.HashSet<>(many).size());
     }
 
     @Test public void whereVideosMayGo() {
