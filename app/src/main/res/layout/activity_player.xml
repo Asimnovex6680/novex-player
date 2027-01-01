@@ -5,7 +5,7 @@
 
     <FrameLayout android:id="@+id/controls" android:layout_width="match_parent" android:layout_height="match_parent">
         <View android:layout_width="match_parent" android:layout_height="96dp" android:background="@drawable/shade_top" />
-        <View android:layout_width="match_parent" android:layout_height="150dp" android:layout_gravity="bottom" android:background="@drawable/shade" />
+        <View android:id="@+id/bottomShade" android:layout_width="match_parent" android:layout_height="150dp" android:layout_gravity="bottom" android:background="@drawable/shade" />
         <FrameLayout android:id="@+id/safeArea" android:layout_width="match_parent" android:layout_height="match_parent">
             <LinearLayout android:layout_width="match_parent" android:layout_height="52dp" android:gravity="center_vertical" android:paddingHorizontal="8dp">
                 <ImageButton android:id="@+id/closeBtn" style="@style/IconBtn" android:contentDescription="Close" android:src="@drawable/ic_back" />
@@ -17,7 +17,7 @@
                 <ImageButton android:id="@+id/subsBtn" style="@style/IconBtn" android:contentDescription="Subtitles" android:src="@drawable/ic_subs" />
                 <ImageButton android:id="@+id/moreBtn" style="@style/IconBtn" android:contentDescription="More options" android:src="@drawable/ic_more" />
             </LinearLayout>
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:paddingHorizontal="8dp" android:paddingBottom="6dp">
+            <LinearLayout android:id="@+id/bottomBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="bottom" android:orientation="vertical" android:paddingHorizontal="8dp">
                 <LinearLayout android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:layoutDirection="ltr" android:paddingHorizontal="8dp">
                     <TextView android:id="@+id/timeText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFeatureSettings="tnum" android:minWidth="44dp" android:text="00:00" android:textColor="#fff" android:textSize="14sp" />
                     <SeekBar android:id="@+id/seekBar" android:layout_width="0dp" android:layout_height="36dp" android:layout_weight="1" android:max="10000" android:progressTint="@color/accent" android:thumbTint="@color/accent" />

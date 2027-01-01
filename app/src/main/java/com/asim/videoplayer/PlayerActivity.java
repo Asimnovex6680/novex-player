@@ -473,6 +473,8 @@ public class PlayerActivity extends AppCompatActivity {
             return in;
         });
 
+        liftControls();
+
         click(R.id.closeBtn, this::leave);
         click(R.id.playBtn, this::togglePlay);
         click(R.id.prevBtn, this::previous);
@@ -1648,8 +1650,19 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override public void onConfigurationChanged(@NonNull Configuration c) {
         super.onConfigurationChanged(c);
+        liftControls();
         goImmersive();
         if (dialog instanceof Panel && dialog.isShowing()) ((Panel) dialog).place();
+    }
+
+    /** At the very edge the buttons are hard to reach. An upright phone has a lot of room under them, a turned one only a little. */
+    private void liftControls() {
+        int up = (int) Util.clamp(getResources().getConfiguration().screenHeightDp * 0.06f, 8, 52);
+        float dp = getResources().getDisplayMetrics().density;
+        View bar = findViewById(R.id.bottomBar), shade = findViewById(R.id.bottomShade);
+        bar.setPadding(bar.getPaddingLeft(), 0, bar.getPaddingRight(), (int) (up * dp));
+        shade.getLayoutParams().height = (int) ((144 + up) * dp);
+        shade.requestLayout();
     }
 
     private void openSettings() {

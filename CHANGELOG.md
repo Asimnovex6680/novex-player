@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.10.0
+
+- The seek bar and the buttons under the video are higher up, away from the edge of the screen.
+
 ## 3.9.9
 
 - A small button under the video saves its audio, next to "Aspect ratio". It is only there when the audio can be saved. Picture-in-picture is now in "More options", at the top.
