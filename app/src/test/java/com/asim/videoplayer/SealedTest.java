@@ -419,6 +419,10 @@ public class SealedTest {
         @Override public android.database.Cursor query(Uri u, String[] cols, String s, String[] args, String o) {
             android.database.MatrixCursor c = new android.database.MatrixCursor(cols);
             String id = android.provider.DocumentsContract.getDocumentId(u);
+            if (cols.length == 1) {
+                c.addRow(new Object[] {at(u).getName()});
+                return c;
+            }
             File[] in = at(u).listFiles();
             if (in != null) for (File f : in) c.addRow(new Object[] {id + "/" + f.getName(), f.getName(), f.isDirectory() ? "vnd.android.document/directory" : "application/octet-stream"});
             return c;
@@ -505,6 +509,55 @@ public class SealedTest {
         }
         Novex.forgetFolder(context, tree);
         assertTrue(Novex.folders(context).isEmpty());
+    }
+
+    @Test public void asksWhereALostOneIs() throws Exception {
+        Media.own = new Object[0][];
+        Robolectric.setupContentProvider(Media.class, "media");
+        Robolectric.setupContentProvider(Documents.class, "com.android.externalstorage.documents");
+        Documents.root = new File(context.getFilesDir(), "phone");
+        File films = new File(Documents.root, "Films"), before = new File(films, "One.novex"), after = new File(Documents.root, "One.novex");
+        assertTrue(films.mkdirs());
+        Files.write(before.toPath(), seal(film(), null));
+        Novex novex = new Novex(context);
+        assertTrue(Novex.allow(context, android.provider.DocumentsContract.buildTreeDocumentUri("com.android.externalstorage.documents", "primary:Films")));
+        assertEquals(1, novex.find());
+        assertTrue(novex.lost().isEmpty());
+        Store store = new Store(context);
+        store.savePosition(novex.list().get(0).uri.toString(), 600_000, 1_200_000);
+
+        ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class);
+        MainActivity m = c.setup().get();
+        androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
+        until(() -> l.getAdapter().getItemCount() > 0);
+        ShadowDialog.reset();
+        c.pause().stop();
+        assertTrue(before.renameTo(after)); // where no folder may be chosen
+        c.restart().start().resume();
+        until(() -> ShadowDialog.getLatestDialog() != null);
+        assertTrue(message(), message().startsWith("\"One\" is not in the old place"));
+        until(() -> novex.lost().isEmpty()); // asked once
+        dialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(getMainLooper()).idle();
+        org.robolectric.shadows.ShadowActivity.IntentForResult asked = shadowOf(m).getNextStartedActivityForResult();
+        while (!Intent.ACTION_OPEN_DOCUMENT.equals(asked.intent.getAction())) asked = shadowOf(m).getNextStartedActivityForResult(); // the permission first
+        Uri chosen = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:One.novex");
+        shadowOf(m).receiveResult(asked.intent, android.app.Activity.RESULT_OK, new Intent().setData(chosen));
+        until(() -> !novex.list().isEmpty());
+        Video v = novex.list().get(0);
+        assertEquals(chosen, v.uri);
+        assertEquals("One", v.name);
+        assertEquals("Phone", novex.where(v)[0]);
+        assertEquals("One.novex", novex.where(v)[1]);
+        assertTrue(Novex.here(context, chosen));
+        until(() -> store.resumeFrom(chosen.toString()) > 0); // written right after the address
+        assertEquals("goes on where it was", 600_000, store.resumeFrom(chosen.toString()), 1000);
+        assertEquals("chosen twice", 1, novex.add(Arrays.asList(chosen)));
+        Files.write(new File(Documents.root, "other.novex").toPath(), new byte[100]);
+        assertEquals(0, novex.add(Arrays.asList(android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:other.novex"))));
+        assertTrue(after.delete());
+        assertEquals("lost once more", 1, novex.lost().size());
+        c.pause().stop().destroy();
     }
 
     @Test public void findsItsOwnAfterTheyWereMoved() throws Exception {

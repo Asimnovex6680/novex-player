@@ -1,8 +1,14 @@
 # Changelog
 
+## 3.9.3
+
+- When another app moved a Novex-only video, Novex asks by itself where it is now: choose the file or its folder, and it is back with its place, favorite and playlists. Asked once for each video.
+- "Find Novex videos" can also add single files, from anywhere on the phone: Android does not allow choosing the main folder of the phone or all of Download.
+- The first time "Novex videos" is opened it offers to add more.
+
 ## 3.9.2
 
-- "Novex videos" shows .novex files from everywhere: those made with this app wherever a file manager moved them, and all that lie in a folder you choose, also in the folders inside it
+- "Novex videos" shows .novex files from everywhere: those made with this app, and all that lie in a folder you choose, also in the folders inside it
   (3-dot menu > "Find Novex videos"). New ones there appear by themselves. Android lets an app see other files of this kind only in folders that the user has chosen.
 - Novex-only videos that were received from another phone or opened from another app are kept in Download/Novex Player and not inside the app, so file managers see them and they survive uninstalling.
 - "NOVEX" stands next to every Novex-only video.
