@@ -16,9 +16,11 @@ import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.RequiresApi;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -88,7 +90,14 @@ public class SendActivity extends AppCompatActivity {
             return WindowInsetsCompat.CONSUMED;
         });
         ((TextView) a.findViewById(R.id.title)).setText(title);
-        a.findViewById(R.id.upBtn).setOnClickListener(v -> a.finish());
+        a.findViewById(R.id.upBtn).setOnClickListener(v -> a.getOnBackPressedDispatcher().onBackPressed());
+        a.getOnBackPressedDispatcher().addCallback(a, new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                if (a.findViewById(R.id.bar).getVisibility() != View.VISIBLE) a.finish();
+                else new AlertDialog.Builder(a).setTitle("Stop the transfer?").setMessage("Videos that are not finished must be sent again.")
+                        .setPositiveButton("Stop", (d, w) -> a.finish()).setNegativeButton("Continue", null).show();
+            }
+        });
     }
 
     private static String need() { return Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION; }
@@ -182,7 +191,7 @@ public class SendActivity extends AppCompatActivity {
         long bytes = 0;
         for (Video v : which) bytes += v.size;
         text.setText((which.size() == 1 ? which.get(0).name : which.size() + " videos") + "  •  " + Util.size(bytes)
-                + "\n\nOn the other phone: Novex Player > menu > Receive from Novex nearby. Then scan this code."
+                + "\n\nOn the other phone: open Novex Player and tap \"Receive\". Then scan this code."
                 + (offer.wifi == null ? "\n\nBoth phones must be in the same Wi-Fi." : ""));
     }
 

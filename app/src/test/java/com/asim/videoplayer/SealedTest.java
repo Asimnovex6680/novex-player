@@ -330,10 +330,55 @@ public class SealedTest {
             assertEquals(Library.NOVEX, r.video.folderId);
             assertEquals(1, r.count);
         }
+
+        // Out of the app, where a file manager can see it
+        Video in = novex.list().get(0);
+        String old = in.uri.toString(), now = "content://media/external/downloads/9";
+        byte[] closed = Files.readAllBytes(new File(in.uri.getPath()).toPath());
+        Store store = new Store(context);
+        store.setFavourite(old, true);
+        store.prefs.edit().putString("last", old).apply();
+        store.setPlaylists(new java.util.LinkedHashMap<>(java.util.Collections.singletonMap("Mine", Arrays.asList("x", old))));
+        Media.made = new File(context.getFilesDir(), "out");
+        Media.made.createNewFile();
+        try (ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class)) {
+            MainActivity m = c.setup().get();
+            androidx.recyclerview.widget.RecyclerView l = m.findViewById(R.id.list);
+            until(() -> l.getAdapter().getItemCount() > 0);
+            m.videoMenu(in);
+            row("Details").performClick();
+            until(() -> ShadowDialog.getLatestDialog() instanceof AlertDialog && message().startsWith("Location: inside Novex Player"));
+            dialog().getButton(DialogInterface.BUTTON_NEUTRAL).performClick();
+            shadowOf(getMainLooper()).idle();
+            until(() -> !Copier.busy());
+            assertArrayEquals("still encrypted", closed, Files.readAllBytes(Media.made.toPath()));
+            assertEquals("Other.novex", Media.put.getAsString("_display_name"));
+            assertEquals("Download/Novex Player", Media.put.getAsString("relative_path"));
+            Video out = novex.list().get(0);
+            assertEquals(now, out.uri.toString());
+            assertEquals("not there twice", 0, new File(context.getFilesDir(), "novex").list().length);
+            assertEquals("goes on where it was", 600_000, store.resumeFrom(now), 1000);
+            assertTrue(store.favourite(now));
+            assertEquals(now, store.prefs.getString("last", null));
+            assertEquals(Arrays.asList("x", now), store.playlists().get("Mine"));
+            m.videoMenu(out);
+            assertNull("is out already", row("Move to Download"));
+            row("Details").performClick();
+            until(() -> ShadowDialog.getLatestDialog() instanceof AlertDialog && message().startsWith("Location: Phone / Download / Novex Player\nFile: Other.novex"));
+        }
         assertTrue(novex.delete(novex.list().get(0)));
         assertTrue(novex.list().isEmpty());
         assertEquals(0, new File(context.getFilesDir(), "novex").list().length);
         Library.queue = java.util.Collections.emptyList();
+    }
+
+    /** A line of the menu that is open, or null. */
+    private static View row(String text) {
+        java.util.ArrayList<View> found = new java.util.ArrayList<>();
+        ShadowDialog.getLatestDialog().getWindow().getDecorView().findViewsWithText(found, text, View.FIND_VIEWS_WITH_TEXT);
+        View v = found.isEmpty() ? null : found.get(0);
+        while (v != null && !v.hasOnClickListeners()) v = (View) v.getParent();
+        return v;
     }
 
     /** A pretend MediaStore: one video, and one new file. */

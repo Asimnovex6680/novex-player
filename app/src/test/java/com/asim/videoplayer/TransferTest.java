@@ -157,6 +157,16 @@ public class TransferTest {
             until(() -> a.findViewById(R.id.code).getVisibility() == View.VISIBLE || a.findViewById(R.id.button).getVisibility() == View.VISIBLE);
             assertEquals(text.getText().toString(), a.findViewById(R.id.code).getVisibility() == View.VISIBLE, text.getText().toString().startsWith("2 videos"));
             assertEquals("no code without an address", SendActivity.addresses().isEmpty(), a.findViewById(R.id.code).getVisibility() != View.VISIBLE);
+            a.findViewById(R.id.bar).setVisibility(View.VISIBLE); // on the way
+            a.getOnBackPressedDispatcher().onBackPressed();
+            androidx.appcompat.app.AlertDialog ask = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+            assertFalse("asks first", a.isFinishing());
+            ask.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            assertFalse(ask.isShowing() || a.isFinishing());
+            a.findViewById(R.id.bar).setVisibility(View.GONE); // over
+            a.findViewById(R.id.upBtn).performClick();
+            assertTrue(a.isFinishing());
         }
         SendActivity.videos = Collections.emptyList();
     }

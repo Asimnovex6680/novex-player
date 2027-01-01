@@ -24,6 +24,7 @@ import android.text.InputType;
 import android.util.Rational;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.OrientationEventListener;
 import android.view.SurfaceView;
 import android.view.View;
 import android.view.WindowManager;
@@ -284,6 +285,10 @@ public class PlayerActivity extends AppCompatActivity {
         }
         if (secret()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE); // no screenshots, no picture among the recent apps
         setContentView(R.layout.activity_player);
+        guest = state == null && foreign(getIntent());
+        turning = new OrientationEventListener(this) {
+            @Override public void onOrientationChanged(int degrees) { if (degrees != ORIENTATION_UNKNOWN) held(degrees); } // lying on a table
+        };
         if (secret()) ((SurfaceView) ((PlayerView) findViewById(R.id.playerView)).getVideoSurfaceView()).setSecure(true);
         goImmersive();
         store = new Store(this);
@@ -305,6 +310,7 @@ public class PlayerActivity extends AppCompatActivity {
         createPlayer();
         setSpeed(store.speed());
         if (store.orientation() != Store.MATCH_VIDEO) fitOrientation();
+        else setRequestedOrientation(orientation(false)); // most videos are wide. Its own shape is not known yet
         store.prefs.registerOnSharedPreferenceChangeListener(settings);
         if (Build.VERSION.SDK_INT >= 29) Saver.listener = saveProgress;
         open(getIntent());
@@ -449,12 +455,12 @@ public class PlayerActivity extends AppCompatActivity {
 
         // Keep the buttons clear of the camera hole. The system bars are hidden, so they take no room.
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.safeArea), (v, in) -> {
-            Insets i = in.getInsets(WindowInsetsCompat.Type.displayCutout());
+            Insets i = in.getInsets(WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.systemBars());
             v.setPadding(i.left, i.top, i.right, i.bottom);
             return in;
         });
 
-        click(R.id.closeBtn, this::finish);
+        click(R.id.closeBtn, this::leave);
         click(R.id.playBtn, this::togglePlay);
         click(R.id.prevBtn, this::previous);
         click(R.id.nextBtn, this::next);
@@ -496,7 +502,7 @@ public class PlayerActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
                 if (gestures.locked) tapWhileLocked();
-                else finish();
+                else leave();
             }
         });
         SubtitleLook.apply(playerView.getSubtitleView(), store.prefs, false);
@@ -912,6 +918,7 @@ public class PlayerActivity extends AppCompatActivity {
 
         @Override public void onVideoSizeChanged(@NonNull VideoSize v) {
             fitOrientation();
+            goImmersive();
             applyAspect();
             updatePipParams();
         }
@@ -1145,6 +1152,16 @@ public class PlayerActivity extends AppCompatActivity {
         guard(true);
         exo.prepare();
         exo.play(); // also after a look into another app for the password
+    }
+
+    private boolean guest; // opened from another app, and not left since
+
+    private static boolean foreign(Intent i) { return !i.hasExtra(EXTRA_QUEUE); }
+
+    /** Back to where the user came from. Android puts the player on top of an open library, which would then come up instead of WhatsApp. */
+    private void leave() {
+        if (guest && !isTaskRoot()) moveTaskToBack(true);
+        finish();
     }
 
     /** The next time the password is needed again. */
@@ -1467,8 +1484,9 @@ public class PlayerActivity extends AppCompatActivity {
         later(hideUnlock, 2500);
     }
 
+    /** Turns with the phone only when auto-rotate is on. */
     private static int orientation(boolean tall) {
-        return tall ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        return tall ? ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT : ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE;
     }
 
     private void fitOrientation() {
@@ -1482,9 +1500,34 @@ public class PlayerActivity extends AppCompatActivity {
         setRequestedOrientation(orientation(r < 1));
     }
 
+    private OrientationEventListener turning;
+    private boolean rotatedTall;
+
     private void rotate() {
         userRotated = true;
-        setRequestedOrientation(orientation(getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE));
+        rotatedTall = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        setRequestedOrientation(orientation(rotatedTall));
+        turning.enable();
+    }
+
+    /** After the button the screen stays, until the phone is held the same way: from then on turning it counts again. */
+    void held(int degrees) {
+        if (!userRotated || store.orientation() != Store.LIKE_PHONE) {
+            turning.disable();
+            return;
+        }
+        if (gestures.locked || inPip || playerView.getDisplay() == null || Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) == 0) return;
+        boolean tallByNature = (getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT) == (playerView.getDisplay().getRotation() % 2 == 0);
+        if (!heldLike(rotatedTall, degrees, tallByNature)) return;
+        userRotated = false;
+        turning.disable();
+        fitOrientation();
+    }
+
+    /** Degrees count from the way the device was built to be held: upright for phones, lying for many tablets. */
+    static boolean heldLike(boolean tall, int degrees, boolean tallByNature) {
+        int off = Math.min(degrees % 180, 180 - degrees % 180); // 0 to 90
+        return tall == tallByNature ? off < 30 : off > 60;
     }
 
     // ---------------------------------------------------------------- what is on the screen
@@ -1544,11 +1587,17 @@ public class PlayerActivity extends AppCompatActivity {
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
 
+    /** Full screen, except for a wide video on an upright phone: there is room, so the time and the buttons of the phone stay. */
     private void goImmersive() {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat c = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-        c.hide(WindowInsetsCompat.Type.systemBars());
         c.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if (exo == null || ratio() <= 1 || getResources().getConfiguration().orientation != Configuration.ORIENTATION_PORTRAIT) {
+            c.hide(WindowInsetsCompat.Type.systemBars());
+            return;
+        }
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN); // from the theme
+        c.show(WindowInsetsCompat.Type.systemBars());
     }
 
     // ---------------------------------------------------------------- dialogs
@@ -1574,6 +1623,7 @@ public class PlayerActivity extends AppCompatActivity {
 
     @Override public void onConfigurationChanged(@NonNull Configuration c) {
         super.onConfigurationChanged(c);
+        goImmersive();
         if (dialog instanceof Panel && dialog.isShowing()) ((Panel) dialog).place();
     }
 
@@ -2329,6 +2379,7 @@ public class PlayerActivity extends AppCompatActivity {
     @Override public void onPictureInPictureModeChanged(boolean pip, @NonNull Configuration c) {
         super.onPictureInPictureModeChanged(pip, c);
         inPip = pip;
+        guest = false;
         if (pip) {
             closeDialog();
             resetZoom();
@@ -2354,6 +2405,7 @@ public class PlayerActivity extends AppCompatActivity {
         if (intent.getData() == null || exo == null) return; // the media notification only brings us back
         if (!allowed(intent.getData())) return;
         setIntent(intent);
+        guest = foreign(intent);
         savePosition();
         fixer.cancel();
         hidePrep.run();
@@ -2365,6 +2417,7 @@ public class PlayerActivity extends AppCompatActivity {
         super.onStart();
         started = true;
         if (exo == null) return;
+        if (userRotated) turning.enable();
         if (secret() && !Vault.isOpen()) { // the app was left meanwhile: the PIN is needed again
             finish();
             return;
@@ -2384,7 +2437,9 @@ public class PlayerActivity extends AppCompatActivity {
     @Override protected void onStop() {
         super.onStop();
         started = false;
+        guest = false;
         if (exo == null) return;
+        turning.disable();
         stopScrub();
         savePosition();
         if (brightness >= 0 && store.is("keepBrightness", true)) store.prefs.edit().putFloat("brightness", brightness).apply();

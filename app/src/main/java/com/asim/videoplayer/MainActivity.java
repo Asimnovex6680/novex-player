@@ -121,6 +121,7 @@ public class MainActivity extends AppCompatActivity {
         readPlaylists();
         thumbs = new Thumbs(this);
         list = findViewById(R.id.list);
+        list.setItemAnimator(null); // it faded the old folder out and left the screen empty before the new one came
         search = findViewById(R.id.search);
         title = findViewById(R.id.title);
         empty = findViewById(R.id.empty);
@@ -463,6 +464,7 @@ public class MainActivity extends AppCompatActivity {
         rows.addAll(0, own);
         Parcelable place = asFolders ? folderListPlace : null;
         if (asFolders) folderListPlace = null;
+        if (toTop) adapter.submitList(null); // another list: at once, together with the title. Else the old one is compared with it first, in the background
         adapter.submitList(rows, place != null ? () -> list.getLayoutManager().onRestoreInstanceState(place)
                 : toTop ? () -> list.scrollToPosition(0) : null);
 
@@ -813,7 +815,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         Panel p = panel = new Panel(this, v.folder, false);
-        String place = v.folderId == Library.NOVEX ? "Novex-only videos made here or opened from other apps" : Library.places.get(v.folderId);
+        String place = v.folderId == Library.NOVEX ? "Novex-only videos. This is a list of the app, not a folder on the phone. Where a video is: see its Details" : Library.places.get(v.folderId);
         if (place != null) p.rows.row(R.drawable.op_info, v.folderId == Library.NOVEX ? "What is in here" : "Location", place.replace("/", " / "), null, () -> {});
         List<Video> in = new ArrayList<>(all);
         in.removeIf(x -> x.folderId != v.folderId);
@@ -827,7 +829,7 @@ public class MainActivity extends AppCompatActivity {
         p.show();
     }
 
-    private void videoMenu(Video v) {
+    void videoMenu(Video v) {
         boolean novex = v.folderId == Library.NOVEX, liked = store.favourite(v.uri.toString());
         Panel p = panel = new Panel(this, v.name, false);
         Options o = p.rows;
@@ -863,10 +865,14 @@ public class MainActivity extends AppCompatActivity {
         }
         if (!novex) o.row(R.drawable.ic_all, "Select several", null, () -> toggle(v.uri));
         o.section("File");
-        String place = novex ? null : Library.places.get(v.folderId);
-        o.row(R.drawable.op_info, "Details", null, () -> new AlertDialog.Builder(this).setTitle(v.name).setMessage("Folder: " + (place == null ? v.folder : place.replace("/", " / "))
-                + "\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
-                + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null).show());
+        o.row(R.drawable.op_info, "Details", "Where the file is, length and size", null, () -> {
+            if (novex) io.execute(() -> {
+                String[] at = Novex.inside(v.uri) ? null : new Novex(this).where(v);
+                handler.post(() -> details(v, at));
+            });
+            else details(v, new String[] {Library.places.getOrDefault(v.folderId, v.folder), v.name});
+        });
+        if (novex && Novex.inside(v.uri) && Build.VERSION.SDK_INT >= 29) o.row(R.drawable.op_move, "Move to Download", "So your file manager can see it", null, () -> bringOut(v));
         if (novex) {
             o.row(R.drawable.op_edit, "Rename", null, () -> ask("Rename", "New name", v.name, InputType.TYPE_CLASS_TEXT, s -> {
                 if (!s.isEmpty()) novex(n -> n.rename(v, s));
@@ -881,6 +887,25 @@ public class MainActivity extends AppCompatActivity {
             o.row(R.drawable.op_delete, "Delete", null, () -> delete(Collections.singletonList(v.uri)));
         }
         p.show();
+    }
+
+    /** "at": the folder and the name of the file, or null when it lies inside the app. */
+    private void details(Video v, String[] at) {
+        if (isDestroyed()) return;
+        boolean out = at == null && Build.VERSION.SDK_INT >= 29;
+        String where = at != null ? "Location: " + at[0].replace("/", " / ") + "\nFile: " + at[1]
+                : "Location: inside Novex Player\nFile managers cannot see it there." + (out ? " Move it to Download to find it in your file manager." : "");
+        if (at != null && v.folderId == Library.NOVEX) where += "\nIn a file manager, open this folder. The file is not listed under \"Videos\", because only Novex can play it.";
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle(v.name).setMessage(where + "\n\nLength: " + Util.time(v.duration) + "\nSize: " + Util.size(v.size)
+                + "\nResolution: " + v.width + " x " + v.height).setPositiveButton("OK", null);
+        if (out) b.setNeutralButton("Move to Download", (d, w) -> bringOut(v));
+        b.show();
+    }
+
+    @RequiresApi(29)
+    private void bringOut(Video v) {
+        if (Copier.busy() || Sealer.busy() || Saver.busy()) toast("Something else is being saved. Please wait");
+        else copyTo(Collections.singletonList(v), Novex.FOLDER);
     }
 
     private List<Video> chosen() {
@@ -906,6 +931,7 @@ public class MainActivity extends AppCompatActivity {
         @Override public void over(String message) {
             if (copying != null) copying.dismiss();
             copying = null;
+            readPlaylists(); // a Novex-only video has a new address now
             load();
         }
     };

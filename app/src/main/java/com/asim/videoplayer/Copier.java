@@ -16,7 +16,8 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Copies videos into another folder, one after the other. The videos themselves are not touched.
+ * Copies videos into another folder, one after the other. The videos themselves are not touched,
+ * except Novex-only ones: those come from inside the app, and do not stay there too.
  * Like {@link Saver} it does not belong to a screen, and {@link SaveService} keeps it going.
  */
 @RequiresApi(29) // before that, saving a file needs one more permission
@@ -75,6 +76,7 @@ final class Copier {
             }
             done = before += v.size;
         }
+        if (good == from.size() && from.get(0).folderId == Library.NOVEX) return "Now in " + folder + ". File managers can see it there";
         String to = " copied to " + folder;
         return good == from.size() ? (good == 1 ? "1 video" : good + " videos") + to
                 : cancelled ? "Stopped. " + good + " of " + from.size() + to : good + " of " + from.size() + to + ". The others could not be copied";
@@ -83,8 +85,9 @@ final class Copier {
     private void copy(Video v) throws IOException {
         ContentResolver cr = context.getContentResolver();
         ContentValues c = new ContentValues();
-        c.put(MediaStore.MediaColumns.DISPLAY_NAME, v.name); // Android adds a number when it is taken
-        String type = cr.getType(v.uri);
+        boolean novex = v.folderId == Library.NOVEX;
+        c.put(MediaStore.MediaColumns.DISPLAY_NAME, novex ? Util.fileName(v.name) + Sealed.ENDING : v.name); // Android adds a number when it is taken
+        String type = novex ? "application/octet-stream" : cr.getType(v.uri); // see Sealer
         if (type != null) c.put(MediaStore.MediaColumns.MIME_TYPE, type);
         c.put(MediaStore.MediaColumns.RELATIVE_PATH, folder);
         c.put(MediaStore.MediaColumns.IS_PENDING, 1);
@@ -108,6 +111,7 @@ final class Copier {
             c.clear();
             c.put(MediaStore.MediaColumns.IS_PENDING, 0);
             if (cr.update(to, c, null, null) < 1) throw new IOException("not shown");
+            if (novex) new Novex(context).moved(v, to);
         } catch (IOException | RuntimeException e) {
             try {
                 cr.delete(to, null, null);

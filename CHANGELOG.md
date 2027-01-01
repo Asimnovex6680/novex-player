@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.9.1
+
+- "Details" says where a video is, with the full file name. For Novex-only videos too: in Download/Novex Player, or inside the app, where file managers cannot look.
+- "Move to Download" in the menu of a Novex-only video that is inside the app, so a file manager can see it (Android 10 and newer). It still plays only in Novex.
+- Folders open and close at once. Before, the old list faded away under the new title and the screen was empty for a moment.
+- A video opens the way the phone is held, and not turned to full screen at once. The rotate button makes it full screen, or turning the phone when auto-rotate is on.
+  Settings > Display > "Screen orientation" > "Match the video" is how it was before.
+- Back: asks before it stops a running transfer. From a video that was opened in another app, like WhatsApp, it goes back to that app and not to the library.
+
 ## 3.9
 
 New

@@ -166,6 +166,49 @@ public class ScreensTest {
         assertTrue(shown(R.id.controls));
     }
 
+    @Test public void opensLikeThePhoneIsHeld() throws Exception {
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER, a.getRequestedOrientation());
+        a.findViewById(R.id.lockBtn).performClick();
+        a.findViewById(R.id.unlockBtn).performClick();
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER, a.getRequestedOrientation());
+        boolean tall = a.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
+        a.findViewById(R.id.rotateBtn).performClick();
+        int other = tall ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT;
+        assertEquals(other, a.getRequestedOrientation());
+        android.provider.Settings.System.putInt(context.getContentResolver(), android.provider.Settings.System.ACCELEROMETER_ROTATION, 0);
+        a.held(0);
+        a.held(90);
+        assertEquals("no auto-rotate: only the button counts", other, a.getRequestedOrientation());
+        android.provider.Settings.System.putInt(context.getContentResolver(), android.provider.Settings.System.ACCELEROMETER_ROTATION, 1);
+        a.held(0);
+        a.held(90);
+        assertEquals("turning the phone counts again", android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER, a.getRequestedOrientation());
+        assertTrue(PlayerActivity.heldLike(true, 350, true) && PlayerActivity.heldLike(false, 270, true) && PlayerActivity.heldLike(false, 5, false));
+        assertFalse(PlayerActivity.heldLike(false, 10, true) || PlayerActivity.heldLike(true, 90, true) || PlayerActivity.heldLike(true, 45, true));
+        close();
+        new Store(context).set("orientation", Store.MATCH_VIDEO);
+        start();
+        assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE, a.getRequestedOrientation());
+    }
+
+    @Test public void backGoesToWhereTheVideoWasOpened() throws Exception {
+        shadowOf(a).setIsTaskRoot(false); // the library lies below
+        a.getOnBackPressedDispatcher().onBackPressed();
+        assertTrue("to the other app", a.isFinishing() && shadowOf(a).isTaskMovedToBack());
+        close();
+        start();
+        shadowOf(a).setIsTaskRoot(false);
+        ctl.pause().stop().restart().start().resume(); // was somewhere else meanwhile
+        a.findViewById(R.id.closeBtn).performClick();
+        assertTrue(a.isFinishing() && !shadowOf(a).isTaskMovedToBack());
+        close();
+        ctl = Robolectric.buildActivity(PlayerActivity.class, new Intent(Intent.ACTION_VIEW, Uri.fromFile(file)).putExtra(PlayerActivity.EXTRA_QUEUE, true));
+        a = ctl.setup().get();
+        shadowOf(a).setIsTaskRoot(false);
+        a.getOnBackPressedDispatcher().onBackPressed();
+        assertTrue("to the library", a.isFinishing() && !shadowOf(a).isTaskMovedToBack());
+    }
+
     @Test public void leavingPausesAndComingBackResumes() {
         player.play();
         ctl.pause().stop();
@@ -1368,7 +1411,7 @@ public class ScreensTest {
             set(set, "Remaining time", null);
             assertEquals("-20:00", ((android.widget.TextView) a.findViewById(R.id.durationText)).getText().toString());
             set(set, "Screen orientation", "Portrait");
-            assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT, a.getRequestedOrientation());
+            assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT, a.getRequestedOrientation());
             set.findViewById(R.id.upBtn).performClick();
             new Store(context).setFavourite("x", true);
             new Store(context).setIntro(7, 90_000);
@@ -1689,6 +1732,8 @@ public class ScreensTest {
             c.pause().stop().restart().start().resume();
             list(m, () -> line(m, 1, R.id.sub).endsWith("1 new"));
             l.getChildAt(1).performClick();
+            java.util.List<Row> now = ((RowAdapter) l.getAdapter()).getCurrentList();
+            assertTrue("together with the title, not after it", now.size() == 2 && !now.get(0).isFolder());
             list(m, () -> l.getChildCount() == 2 && line(m, 0, R.id.name).equals("a.mp4"));
             l.getChildAt(0).performLongClick();
             android.widget.TextView title = m.findViewById(R.id.title);

@@ -3,7 +3,9 @@ package com.asim.videoplayer;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.MediaStore;
@@ -27,6 +29,8 @@ import org.json.JSONObject;
  */
 final class Novex {
     static final String TITLE = "Novex videos";
+    /** Where a file manager finds them. */
+    static final String FOLDER = "Download/Novex Player";
     private static final String PART = ".part"; // a copy that is not finished
     private static final String OWN = "content://media/external/downloads/"; // where Sealer puts them
     private static final long SPARE = 1L << 30; // nobody asked for the copy, so it must not fill the phone up
@@ -53,6 +57,9 @@ final class Novex {
     static boolean here(Context c, Uri uri) {
         return uri.toString().startsWith(OWN) || "file".equals(uri.getScheme()) && dir(c).equals(new File(String.valueOf(uri.getPath())).getParentFile());
     }
+
+    /** In the app's own storage, where no file manager can look. */
+    static boolean inside(Uri uri) { return "file".equals(uri.getScheme()); }
 
     /** The same video in the folder, or null. */
     static Uri twin(Uri uri) { return twins.get(uri); }
@@ -161,10 +168,43 @@ final class Novex {
         return false;
     }
 
+    /** For people: the folder and the name of a file that is not inside the app. Asked every time, since a file manager may have moved it. */
+    String[] where(Video v) {
+        String[] usual = {"Phone/" + FOLDER, Util.fileName(v.name) + Sealed.ENDING};
+        if (Build.VERSION.SDK_INT < 29) return usual;
+        String[] cols = {MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.VOLUME_NAME, MediaStore.MediaColumns.DISPLAY_NAME};
+        try (Cursor c = context.getContentResolver().query(v.uri, cols, null, null, null)) {
+            if (c == null || !c.moveToFirst() || c.getString(0) == null || c.getString(2) == null) return usual;
+            return new String[] {Library.place(c.getString(0), MediaStore.VOLUME_EXTERNAL_PRIMARY.equals(c.getString(1))), c.getString(2)};
+        } catch (RuntimeException e) {
+            return usual;
+        }
+    }
+
+    /** One from inside the app was copied to this address, see Copier. Everything known about it goes along, and the old file is deleted. */
+    void moved(Video v, Uri to) throws IOException {
+        String id = idOf(v.uri), from = v.uri.toString(), now = to.toString();
+        try {
+            if (id == null || !prefs.edit().putString(id, about(id).put("uri", now).toString()).commit()) throw new IOException("not known");
+        } catch (JSONException e) {
+            throw new IOException(e);
+        }
+        Store store = new Store(context);
+        boolean liked = store.favourite(from), last = from.equals(store.prefs.getString("last", null));
+        store.move(from, now);
+        if (liked) store.setFavourite(now, true);
+        if (last) store.prefs.edit().putString("last", now).apply();
+        Map<String, List<String>> lists = store.playlists();
+        for (List<String> l : lists.values()) l.replaceAll(u -> u.equals(from) ? now : u);
+        store.setPlaylists(lists);
+        twins.replaceAll((other, here) -> here.equals(v.uri) ? to : here);
+        new File(v.uri.getPath()).delete();
+    }
+
     boolean delete(Video v) {
         String id = idOf(v.uri);
         try {
-            boolean gone = "file".equals(v.uri.getScheme()) ? new File(v.uri.getPath()).delete() : context.getContentResolver().delete(v.uri, null, null) > 0;
+            boolean gone = inside(v.uri) ? new File(v.uri.getPath()).delete() : context.getContentResolver().delete(v.uri, null, null) > 0;
             if (!gone) return false;
         } catch (RuntimeException e) {
             return false;
@@ -180,7 +220,7 @@ final class Novex {
         if (id == null) return;
         try {
             prefs.edit().putString(id, about(id).put("name", name).toString()).commit();
-            if ("file".equals(v.uri.getScheme())) return;
+            if (inside(v.uri)) return;
             ContentValues c = new ContentValues();
             c.put(MediaStore.MediaColumns.DISPLAY_NAME, Util.fileName(name) + Sealed.ENDING);
             context.getContentResolver().update(v.uri, c, null, null);
@@ -191,6 +231,6 @@ final class Novex {
 
     /** An address other apps can read, with a proper file name. */
     Uri shared(Video v) {
-        return "file".equals(v.uri.getScheme()) ? FileProvider.getUriForFile(context, context.getPackageName() + ".files", new File(v.uri.getPath()), Util.fileName(v.name) + Sealed.ENDING) : v.uri;
+        return inside(v.uri) ? FileProvider.getUriForFile(context, context.getPackageName() + ".files", new File(v.uri.getPath()), Util.fileName(v.name) + Sealed.ENDING) : v.uri;
     }
 }

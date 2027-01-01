@@ -123,7 +123,7 @@ final class Store {
     int maxVolume() { return prefs.getInt("maxVolume", 200); }
 
     /** One of MATCH_VIDEO, LANDSCAPE, PORTRAIT, LIKE_PHONE. */
-    int orientation() { return prefs.getInt("orientation", MATCH_VIDEO); }
+    int orientation() { return prefs.getInt("orientation", LIKE_PHONE); }
 
     /** One of the touches on the video: brightness, volume, seek, doubleTap, hold, zoom. */
     boolean touch(String name) { return is("touch " + name, true); }

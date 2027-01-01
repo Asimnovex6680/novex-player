@@ -53,7 +53,7 @@ public class ReceiveActivity extends AppCompatActivity {
         bar = findViewById(R.id.bar);
         button = findViewById(R.id.button);
         scanner = registerForActivityResult(new ScanContract(), r -> { if (r.getContents() != null) scanned(r.getContents()); });
-        ready("On the other phone open the menu of a video in Novex Player and choose \"Send to Novex on a phone nearby\". Then scan its QR code.", "Scan QR code");
+        ready("On the other phone: open Novex Player, tap \"Send\" and choose the videos. Then scan its QR code.", "Scan QR code");
     }
 
     private void ready(String s, String again) {
